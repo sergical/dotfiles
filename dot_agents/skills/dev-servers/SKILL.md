@@ -47,22 +47,28 @@ Keep the session ID, window ID, and block ID that each command returns.
 ## Stop and restart
 
 `--keep-open` keeps a block after its program exits, so you can read a crash.
-Thus each stop must also close the block.
+Rex also keeps a session after its last tab closes, and the sidebar still
+lists it. Thus each stop must close the block, and the session when it is
+empty.
 
 1. `rex send-key -s <session> -b <block> ctrl+c`
 2. `rex block call -s <session> -b <block> process` shows `last_exit` when the
    program has stopped. Read the logs first if you need them.
 3. `rex block close -s <session> <block>`. When the block is the only one in
    its tab, the tab closes too. Other panes in the tab stay open.
+4. If `rex block ls -s <session> --json` now shows no blocks, run
+   `rex kill <session>` with the session ID. Several sessions can share a
+   name.
 
-To restart, do the stop steps, then open a new tab with the same name. Each
-server has one tab.
+To restart, do the stop steps, then start it again as in Start, with the same
+tab name. Each server has one tab.
 
 ## Hand back
 
 Tell the user the session name, the tab name, and the URL. Leave the server
 running only while the user needs it. When your task is done and the server
-has no more use, stop it and close its tab.
+has no more use, do all the stop steps, so neither its tab nor an empty
+session is left.
 
 ## Clean up
 
@@ -71,12 +77,14 @@ every 6 hours when each of its terminals is in the folder of a thread that
 has been settled, archived or deleted for a day, or has stopped. A server in
 the session of an open thread stays, so you still stop your own.
 
-Kill a session when its owner thread is settled or archived, or its worktree
-is gone. A merged PR is not enough, because one thread can open many PRs.
+Kill a session when it has no blocks, when its owner thread is settled or
+archived, or when its worktree is gone. A merged PR is not enough, because
+one thread can open many PRs.
 
 1. List the blocks and what they run with
-   `~/.agents/skills/dev-servers/list-blocks.sh`. Each line shows the session,
-   window, block, exit code and folder. A block with `exit` set is stopped.
+   `~/.agents/skills/dev-servers/list-blocks.sh`. Each line shows the session
+   name and ID, window, block, exit code and folder. A block with `exit` set
+   is stopped. A session with no blocks shows `empty`.
    Rex does not keep the folder of a stopped block, so read its first lines
    with `rex capture`.
 2. Find the owner thread with the T3 MCP tools. A worktree folder matches the
@@ -84,9 +92,11 @@ is gone. A merged PR is not enough, because one thread can open many PRs.
    agent scratchpad, holds a folder name that ends with the last 8 hex
    characters of its thread ID. `t3_thread_read` shows `settled` and
    `archived`.
-3. Close stopped blocks with `rex block close`. Kill the session with
-   `rex kill <session>` when the owner thread is done and no block in it
-   belongs to other work, such as a pane that the user opened.
+3. Close stopped blocks with `rex block close`. Then kill the session with
+   `rex kill <session ID>` when `rex block ls -s <session> --json` shows no
+   blocks, or when the owner thread is done and no block in it belongs to
+   other work, such as a pane that the user opened. Run `rex block ls` right
+   before the kill, because someone may have opened a pane since step 1.
 4. Never remove a worktree when you kill its session. Run
    `git -C <worktree> status --short` and tell the user about work that is not
    committed.
