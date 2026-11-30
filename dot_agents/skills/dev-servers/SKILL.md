@@ -84,7 +84,7 @@ one thread can open many PRs.
 1. List the blocks and what they run with
    `~/.agents/skills/dev-servers/list-blocks.sh`. Each line shows the session
    name and ID, window, block, exit code and folder. A block with `exit` set
-   is stopped. A session with no blocks shows `empty`; kill it.
+   is stopped. A session with no blocks shows `empty`.
    Rex does not keep the folder of a stopped block, so read its first lines
    with `rex capture`.
 2. Find the owner thread with the T3 MCP tools. A worktree folder matches the
@@ -92,9 +92,11 @@ one thread can open many PRs.
    agent scratchpad, holds a folder name that ends with the last 8 hex
    characters of its thread ID. `t3_thread_read` shows `settled` and
    `archived`.
-3. Close stopped blocks with `rex block close`. Kill the session with
-   `rex kill <session>` when the owner thread is done and no block in it
-   belongs to other work, such as a pane that the user opened.
+3. Close stopped blocks with `rex block close`. Then kill the session with
+   `rex kill <session ID>` when `rex block ls -s <session> --json` shows no
+   blocks, or when the owner thread is done and no block in it belongs to
+   other work, such as a pane that the user opened. Run `rex block ls` right
+   before the kill, because someone may have opened a pane since step 1.
 4. Never remove a worktree when you kill its session. Run
    `git -C <worktree> status --short` and tell the user about work that is not
    committed.
