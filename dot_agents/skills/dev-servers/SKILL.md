@@ -59,6 +59,11 @@ empty.
 4. If `rex block ls -s <session> --json` now shows no blocks, run
    `rex kill <session>` with the session ID. Several sessions can share a
    name.
+5. If you added a route with `portless alias <name> <port>`, run
+   `portless alias --remove <name>`. An alias has no process, so nothing
+   removes it when the server stops, and a later server on that port shows
+   up at the old name. Prefer `portless <name> <cmd>`, which removes its
+   route when it exits.
 
 To restart, do the stop steps, then start it again as in Start, with the same
 tab name. Each server has one tab.
