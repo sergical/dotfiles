@@ -12,6 +12,10 @@
   <dict>
     <key>PATH</key>
     <string>{{ .chezmoi.homeDir }}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <key>CARGO_BUILD_GC_CAP_GB</key>
+    <string>25</string>
+    <key>CARGO_BUILD_GC_FLOOR_GB</key>
+    <string>40</string>
   </dict>
   <key>StartInterval</key>
   <integer>900</integer>
