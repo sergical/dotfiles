@@ -42,12 +42,90 @@ git fetch origin --tags --quiet
 tag="${T3_FORK_NIGHTLY_TAG:-$(git tag -l 'v*-nightly.*' | awk -F. '{print $NF" "$0}' | sort -n | tail -1 | cut -d' ' -f2)}"
 target="$(git rev-parse --verify "refs/tags/$tag^{commit}")" || fail "Nightly tag $tag is missing."
 
+# Three-way merge of flat translation catalogs. Upstream adds and removes keys;
+# when both sides changed a key, the fork's hand-written translation wins.
+merge_catalogs() {
+  node --input-type=module - "$@" <<'JS'
+import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 1 << 28 });
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+for (const path of process.argv.slice(2)) {
+  // A side the index lists no copy for reads as empty; a listed copy must read and parse.
+  const listed = new Set(git("ls-files", "-u", "--", path).split("\n").filter(Boolean).map((line) => line.split(/\s+/)[2]));
+  const stage = (n) => (listed.has(String(n)) ? JSON.parse(git("show", `:${n}:${path}`)) : {});
+  const [base, ours, theirs] = [1, 2, 3].map(stage);
+  const out = {};
+  for (const [key, value] of Object.entries(ours)) {
+    if (key in base && !(key in theirs) && same(value, base[key])) continue;
+    const upstreamOnly = key in theirs && same(value, base[key]) && !same(theirs[key], base[key]);
+    out[key] = upstreamOnly ? theirs[key] : value;
+  }
+  for (const [key, value] of Object.entries(theirs)) {
+    if (!(key in out) && !(key in base && !(key in ours))) out[key] = value;
+  }
+  writeFileSync(path, `${JSON.stringify(out, null, 2)}\n`);
+}
+JS
+}
+
+context_budget=apps/server/src/provider/agentContextBudget.json
+# The budget holds sizes measured from the code, so a conflict there is settled by measuring the merge.
+# Exits 2 when dependencies could not be installed, which a later sync can retry.
+measure_context_budget() (
+  git checkout --theirs "$context_budget" || exit 1
+  vp install --frozen-lockfile >/dev/null || exit 2
+  cd apps/server
+  budget_test() {
+    vp test run --no-color src/provider/AgentContextBudget.test.ts -t "agent context matches the committed budget" </dev/null 2>&1
+  }
+  output="$(mktemp)" || exit 1
+  trap 'rm -f "$output"' EXIT
+  budget_test >"$output" && exit 0
+  # The failed assertion prints the measured values as the diff's "+" lines.
+  node --input-type=module - "${context_budget#apps/server/}" "$output" <<'JS' || exit 1
+import { readFileSync, writeFileSync } from "node:fs";
+const [path, output] = process.argv.slice(2);
+const budget = JSON.parse(readFileSync(path, "utf8"));
+const measured = [...readFileSync(output, "utf8").matchAll(/^\s*\+\s+"(\w+)": (\d+),?\s*$/gm)];
+if (measured.length === 0) process.exit(1);
+for (const [, key, value] of measured) {
+  if (!(key in budget)) process.exit(1);
+  budget[key] = Number(value);
+}
+writeFileSync(path, `${JSON.stringify(budget, null, 2)}\n`);
+JS
+  budget_test >/dev/null
+)
+
 merge_nightly() {
-  if ! git merge --no-commit --no-ff "$target"; then
-    [ "$(git diff --name-only --diff-filter=U)" = "pnpm-lock.yaml" ] || return 1
-    git checkout --theirs pnpm-lock.yaml &&
-      vp install --lockfile-only >/dev/null &&
+  # rerere replays any conflict resolution already recorded in this repository.
+  if ! git -c rerere.enabled=true -c rerere.autoUpdate=true merge --no-commit --no-ff "$target"; then
+    local file lockfile="" budget="" catalogs=()
+    while IFS= read -r file; do
+      case "$file" in
+        pnpm-lock.yaml) lockfile=1 ;;
+        "$context_budget") budget=1 ;;
+        apps/*/src/i18n/translations/*.json) catalogs+=("$file") ;;
+        *) return 1 ;;
+      esac
+    done < <(git diff --name-only --diff-filter=U)
+    if [ "${#catalogs[@]}" -gt 0 ]; then
+      merge_catalogs "${catalogs[@]}" &&
+        vp fmt "${catalogs[@]}" >/dev/null &&
+        git add "${catalogs[@]}" || return 1
+      log "merged translation catalogs: ${catalogs[*]}"
+    fi
+    if [ -n "$lockfile" ]; then
+      git checkout --theirs pnpm-lock.yaml || return 1
+      vp install --lockfile-only >/dev/null || return 2
       git add pnpm-lock.yaml || return 1
+    fi
+    if [ -n "$budget" ]; then
+      measure_context_budget || return
+      git add "$context_budget" || return 1
+      log "measured $context_budget"
+    fi
   fi
   git commit -m "chore(fork): integrate upstream nightly $tag"
 }
@@ -155,8 +233,11 @@ if ! git merge-base --is-ancestor "$target" HEAD; then
   merge_attempt="$target+$(git rev-parse HEAD)"
   [ "$(cat "$state/merge-failed" 2>/dev/null)" != "$merge_attempt" ] || exit 0
   log "merging $tag into $branch"
-  if ! merge_nightly; then
+  merge_status=0
+  merge_nightly || merge_status=$?
+  if [ "$merge_status" -ne 0 ]; then
     git merge --abort || fail "Could not cleanly abort the merge from $tag."
+    [ "$merge_status" -ne 2 ] || fail "Could not install dependencies to finish merging $tag. The next sync tries again."
     printf '%s\n' "$merge_attempt" >"$state/merge-failed"
     fail "Fork commits conflict with $tag. The checked-out fork is unchanged."
   fi
