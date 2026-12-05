@@ -69,7 +69,14 @@ cat >"$bin/vp" <<'SH'
 #!/bin/bash
 set -euo pipefail
 case "$*" in
-  'install --frozen-lockfile') exit 0 ;;
+  'install --frozen-lockfile') [ "$SCENARIO" != offline ] ;;
+  'fmt '*) exit 0 ;;
+  'test run --no-color src/provider/AgentContextBudget.test.ts -t agent context matches the committed budget')
+    echo budget >>"$CALLS"
+    grep -q '"x": 7' src/provider/agentContextBudget.json && exit 0
+    printf -- '-   "x": 5,\n+   "x": 7,\n-   "y": 2\n+   "y": 8\n'
+    exit 1
+    ;;
   'run scenarios --target web --workers 1 '*) echo journeys >>"$CALLS"; [ "$SCENARIO" != browser ] ;;
   'exec node --test --test-reporter=tap .github/scripts/passing.test.cjs .github/scripts/failing.test.cjs')
     echo initial-tests >>"$CALLS"
@@ -226,3 +233,47 @@ SCENARIO=recovers bash "$scratch/t3-fork-sync" >"$scratch/log" 2>&1 || status=$?
 [ "$(cat "$T3_FORK_SYNC_APP_PATH/marker")" = verified ]
 [ ! -e "$state/pending" ]
 echo 'PASS: ordinary quit installs the verified pending app before a failed fetch'
+
+# Upstream and the fork edit the same translation catalog and context budget.
+git remote set-url origin .
+catalog=apps/web/src/i18n/translations/en.json
+budget=apps/server/src/provider/agentContextBudget.json
+mkdir -p "$(dirname "$catalog")" "$(dirname "$budget")"
+printf '{\n  "a": "A",\n  "b": "B"\n}\n' >"$catalog"
+printf '{\n  "x": 1,\n  "y": 2\n}\n' >"$budget"
+git add "$catalog" "$budget"
+git commit -qm 'catalog and budget'
+git switch -qc upstream-catalog
+printf '{\n  "a": "A",\n  "b": "B upstream",\n  "c": "C"\n}\n' >"$catalog"
+printf '{\n  "x": 5,\n  "y": 2\n}\n' >"$budget"
+git commit -qam 'upstream catalog'
+git tag v0.0.0-nightly.4
+git switch -q t3-fork
+printf '{\n  "a": "A fork",\n  "b": "B",\n  "d": "D"\n}\n' >"$catalog"
+printf '{\n  "x": 3,\n  "y": 4\n}\n' >"$budget"
+git commit -qam 'fork catalog'
+: >"$CALLS"
+SCENARIO=recovers bash "$scratch/t3-fork-sync" >"$scratch/log" 2>&1 || { cat "$scratch/log" >&2; exit 1; }
+[ "$(cat "$CALLS")" = $'budget\nbudget\ncheck\ninitial-tests\nretry\njourneys\nbuild' ] || { cat "$scratch/log" "$CALLS" >&2; exit 1; }
+git merge-base --is-ancestor v0.0.0-nightly.4 HEAD
+[ "$("$REAL_NODE" -p "JSON.stringify(require('./$catalog'))")" = '{"a":"A fork","b":"B upstream","d":"D","c":"C"}' ]
+[ "$("$REAL_NODE" -p "JSON.stringify(require('./$budget'))")" = '{"x":7,"y":8}' ]
+[ -z "$(git status --porcelain)" ]
+echo 'PASS: catalog and budget conflicts merge, measure, and reach the checks'
+
+# A failed install while measuring the budget leaves the fork unchanged and is retried next sync.
+git switch -q upstream-catalog
+printf '{\n  "x": 6,\n  "y": 2\n}\n' >"$budget"
+git commit -qam 'upstream budget'
+git tag v0.0.0-nightly.5
+git switch -q t3-fork
+printf '{\n  "x": 9,\n  "y": 8\n}\n' >"$budget"
+git commit -qam 'fork budget'
+fork_tip="$(git rev-parse HEAD)"
+status=0
+SCENARIO=offline bash "$scratch/t3-fork-sync" >"$scratch/log" 2>&1 || status=$?
+[ "$status" -eq 1 ] && [ "$(git rev-parse HEAD)" = "$fork_tip" ] && [ -z "$(git status --porcelain)" ] &&
+  [ ! -e "$state/merge-failed" ] || { cat "$scratch/log" >&2; exit 1; }
+SCENARIO=recovers bash "$scratch/t3-fork-sync" >"$scratch/log" 2>&1 || { cat "$scratch/log" >&2; exit 1; }
+git merge-base --is-ancestor v0.0.0-nightly.5 HEAD
+echo 'PASS: a failed install while measuring is retried on the next sync'
