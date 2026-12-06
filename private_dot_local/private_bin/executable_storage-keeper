@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Keeps the disk from filling up on a Mac where many coding agents work.
 
-Agents leave three kinds of files behind, and no tool removes them:
+Agents leave these things behind, and no tool removes them:
 
 1. Scratch folders. Claude Code gives each session a folder under
    /private/tmp/claude-<uid>/ and tells the agent it may be cleared. Only a
@@ -18,6 +18,17 @@ Agents leave three kinds of files behind, and no tool removes them:
    A session with a terminal anywhere else, such as one you opened, stays.
 5. iOS simulators that an agent booted and left. One goes after 8 hours, and
    only while the Simulator app is closed, so one on your screen stays.
+6. Simulator systems (8 GB each for iOS) that Xcode downloads and nothing
+   uses. One goes only when none of its simulators has ever run, because a
+   simulator that ran may hold work that is nowhere else. Then it goes two
+   weeks after it arrived, or 30 days after its last use. Its simulators go
+   with it. Simulators that never ran and whose system is gone go too.
+7. Docker images from deploys. Each deploy leaves one, and the registry keeps
+   a copy. An image goes when no container uses it, it is two weeks old, and
+   every name it has starts with a registry address, such as
+   registry.cloudflare.com/. An image built here has a plain name, so it stays.
+   Build cache older than two weeks goes too. Only the
+   Docker on this Mac is cleaned, never a remote one.
 
 This script removes those, and only those. Each one is rebuilt or downloaded
 again when needed. It never removes a worktree, source files, git data, or
@@ -31,6 +42,7 @@ cleanup, it shows a notification, because what is left needs a person.
   STORAGE_KEEPER_FLOOR_GB    notify under this much free space (default 100)
 """
 
+import calendar
 import json
 import os
 import re
@@ -48,6 +60,9 @@ THREAD_FINISHED_FOR = 1 * DAY
 # Scratch of a session that T3 Code does not know, such as one from a terminal.
 UNKNOWN_SCRATCH_IDLE = 14 * DAY
 SIMULATOR_MAX_BOOTED = 8 * 3600
+RUNTIME_UNUSED_FOR = 30 * DAY
+RUNTIME_NEVER_USED_FOR = 14 * DAY
+DOCKER_IMAGE_AGE = 14 * DAY
 CACHE_PRUNE_EVERY = 7 * DAY
 STATE = os.path.join(HOME, ".local/state/storage-watch")
 T3_STATE_DB = os.path.join(HOME, ".t3/userdata/statev2.sqlite")
@@ -250,6 +265,139 @@ def shut_down_simulators():
                 subprocess.run(["xcrun", "simctl", "shutdown", match.group(2)], capture_output=True, timeout=120)
 
 
+def utc_seconds(stamp):
+    """Read the seconds of a UTC time that simctl or Docker prints, such as 2026-12-03T00:03:28Z."""
+    return calendar.timegm(time.strptime(stamp[:19], "%Y-%m-%dT%H:%M:%S"))
+
+
+def run(*command, timeout=300):
+    result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip()[-200:])
+    return result.stdout
+
+
+def ever_used(device):
+    """A simulator that ever ran may hold work that is nowhere else, such as a draft in an app or in Safari."""
+    return bool(device.get("lastUsedAt"))
+
+
+def delete_simulator(device):
+    return subprocess.run(["xcrun", "simctl", "delete", device["udid"]], capture_output=True, timeout=120).returncode == 0
+
+
+def remove_unused_simulator_systems():
+    if not shutil.which("xcrun"):
+        return
+    runtimes = json.loads(run("xcrun", "simctl", "runtime", "list", "-j"))
+    installed = {runtime["identifier"] for runtime in json.loads(run("xcrun", "simctl", "list", "runtimes", "-j"))["runtimes"]}
+    devices = json.loads(run("xcrun", "simctl", "list", "devices", "-j"))["devices"]
+    orphans = 0
+    for system, own in devices.items():
+        if system in installed:
+            continue
+        for device in own:
+            if not ever_used(device) and (DRY_RUN or delete_simulator(device)):
+                orphans += 1
+    log(f"simulators whose system is gone: {orphans} {'listed' if DRY_RUN else 'removed'}")
+    now = time.time()
+    count = 0
+    for runtime in runtimes.values():
+        if not runtime.get("deletable") or runtime.get("state") != "Ready":
+            continue
+        if runtime.get("lastUsedAt"):
+            idle = now - utc_seconds(runtime["lastUsedAt"])
+            if idle < RUNTIME_UNUSED_FOR:
+                continue
+            why = f"unused for {idle // DAY:.0f} days"
+        else:
+            # simctl does not say when a system arrived. Its download folder does.
+            try:
+                arrived = os.stat(runtime["path"]).st_mtime
+            except (KeyError, OSError):
+                continue
+            if now - arrived < RUNTIME_NEVER_USED_FOR:
+                continue
+            why = "never used"
+        own = devices.get(runtime.get("runtimeIdentifier"), [])
+        if any(device.get("state") != "Shutdown" or ever_used(device) for device in own):
+            continue
+        name = f"{runtime.get('runtimeIdentifier', '').rsplit('.', 1)[-1]} ({runtime.get('build')}) simulator system"
+        detail = f"{runtime.get('sizeBytes', 0) / 2**30:.1f} GB, {why}, with its {len(own)} simulators"
+        if DRY_RUN:
+            log(f"  would remove {name}, {detail}")
+            count += 1
+            continue
+        if not all(delete_simulator(device) for device in own):
+            log(f"  kept {name}: a simulator was not deleted")
+            continue
+        result = subprocess.run(["xcrun", "simctl", "runtime", "delete", runtime["identifier"]], capture_output=True, text=True, timeout=600)
+        if result.returncode != 0:
+            log(f"  kept {name}: {result.stderr.strip()[-120:]}")
+            continue
+        log(f"  removed {name}, {detail}")
+        count += 1
+    log(f"simulator systems: {count} of {len(runtimes)} {'listed' if DRY_RUN else 'removed'}")
+
+
+def from_registry(tag):
+    """A name such as registry.cloudflare.com/team/app:tag. A plain name, such as app:tag, may be built here."""
+    host, slash, _ = tag.partition("/")
+    return bool(slash) and "." in host
+
+
+def remove_docker_leftovers():
+    if not shutil.which("docker"):
+        return
+    try:
+        host = os.environ.get("DOCKER_HOST") or run(
+            "docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}", timeout=30
+        ).strip()
+    except Exception as error:
+        log(f"docker: context not read, nothing removed: {error!r}")
+        return
+    # A remote context would prune another machine and free nothing here.
+    if not host.startswith("unix://"):
+        log(f"docker: {host} is not on this Mac, nothing removed")
+        return
+    docker = ("docker", "--host", host)
+    try:
+        # Fails at once when Docker Desktop is closed, and never opens it.
+        run(*docker, "info", "--format", "{{.ID}}", timeout=30)
+    except Exception:
+        log("docker: not running, nothing removed")
+        return
+    containers = run(*docker, "ps", "-aq").split()
+    in_use = set(run(*docker, "inspect", "--format", "{{.Image}}", *containers).split()) if containers else set()
+    count = 0
+    for image in set(run(*docker, "images", "-q", "--no-trunc").split()):
+        if image in in_use:
+            continue
+        details = json.loads(run(*docker, "image", "inspect", image))[0]
+        tags = details.get("RepoTags") or []
+        if not tags or not all(from_registry(tag) for tag in tags):
+            continue
+        if time.time() - utc_seconds(details["Created"]) < DOCKER_IMAGE_AGE:
+            continue
+        name = f"Docker image {', '.join(tags)} ({details.get('Size', 0) / 2**30:.1f} GB)"
+        if DRY_RUN:
+            log(f"  would remove {name}")
+        elif subprocess.run([*docker, "rmi", *tags], capture_output=True, timeout=300).returncode == 0:
+            log(f"  removed {name}")
+        else:
+            continue
+        count += 1
+    age = f"until={DOCKER_IMAGE_AGE // 3600}h"
+    # The default builder is the engine at --host, even when another builder is selected.
+    command = [*docker, "builder", "prune", "-f", "--builder", "default", "--filter", age]
+    if DRY_RUN:
+        log(f"  would run: {' '.join(command)}")
+    else:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=900)
+        log(f"docker: build cache prune: {'ok' if result.returncode == 0 else 'failed, ' + result.stderr.strip()[-120:]}")
+    log(f"docker: {count} deploy images {'listed' if DRY_RUN else 'removed'}")
+
+
 def prune_caches():
     stamp = os.path.join(STATE, "caches-pruned")
     if os.path.exists(stamp) and time.time() - os.path.getmtime(stamp) < CACHE_PRUNE_EVERY:
@@ -298,7 +446,13 @@ def main():
         return
     clean_scratch(threads)
     clean_worktrees(threads)
-    for step in (lambda: close_rex_sessions(threads), shut_down_simulators, prune_caches):
+    for step in (
+        lambda: close_rex_sessions(threads),
+        shut_down_simulators,
+        remove_unused_simulator_systems,
+        remove_docker_leftovers,
+        prune_caches,
+    ):
         try:
             step()
         except Exception as error:
