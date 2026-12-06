@@ -20,10 +20,9 @@ Agents leave these things behind, and no tool removes them:
    only while the Simulator app is closed, so one on your screen stays.
 6. Simulator systems (8 GB each for iOS) that Xcode downloads and nothing
    uses. One goes when no simulator has run it for 30 days, or, when none ever
-   has, two weeks after it arrived. Its simulators go with it. It stays while
-   one of them runs or has an app installed, because the app may hold data
-   that is nowhere else. Simulators whose system is gone go too, unless an app
-   is installed on them.
+   has, two weeks after it arrived. Its simulators go with it. It stays when
+   any of them has ever run, because a simulator that ran may hold work that is
+   nowhere else. Simulators that never ran and whose system is gone go too.
 7. Docker images from deploys. Each deploy leaves one, and the registry keeps
    a copy. An image goes when no container uses it, it is two weeks old, and
    every name it has starts with a registry address, such as
@@ -68,7 +67,6 @@ CACHE_PRUNE_EVERY = 7 * DAY
 STATE = os.path.join(HOME, ".local/state/storage-watch")
 T3_STATE_DB = os.path.join(HOME, ".t3/userdata/statev2.sqlite")
 T3_WORKTREES = os.path.join(HOME, ".t3/worktrees")
-SIMULATOR_DEVICES = os.path.join(HOME, "Library/Developer/CoreSimulator/Devices")
 BUILD_FOLDERS = ("node_modules", ".next", ".turbo", ".output", "target")
 CACHE_COMMANDS = (
     ["pnpm", "store", "prune"],
@@ -279,13 +277,9 @@ def run(*command, timeout=300):
     return result.stdout
 
 
-def has_apps(device):
-    """An installed app may hold data that is nowhere else, such as a test account."""
-    folder = os.path.join(SIMULATOR_DEVICES, device["udid"], "data/Containers/Bundle/Application")
-    try:
-        return bool(os.listdir(folder))
-    except OSError:
-        return False
+def ever_used(device):
+    """A simulator that ever ran may hold work that is nowhere else, such as a draft in an app or in Safari."""
+    return bool(device.get("lastUsedAt"))
 
 
 def delete_simulator(device):
@@ -303,7 +297,7 @@ def remove_unused_simulator_systems():
         if system in installed:
             continue
         for device in own:
-            if not has_apps(device) and (DRY_RUN or delete_simulator(device)):
+            if not ever_used(device) and (DRY_RUN or delete_simulator(device)):
                 orphans += 1
     log(f"simulators whose system is gone: {orphans} {'listed' if DRY_RUN else 'removed'}")
     now = time.time()
@@ -326,7 +320,7 @@ def remove_unused_simulator_systems():
                 continue
             why = "never used"
         own = devices.get(runtime.get("runtimeIdentifier"), [])
-        if any(device.get("state") != "Shutdown" or has_apps(device) for device in own):
+        if any(device.get("state") != "Shutdown" or ever_used(device) for device in own):
             continue
         name = f"{runtime.get('runtimeIdentifier', '').rsplit('.', 1)[-1]} ({runtime.get('build')}) simulator system"
         detail = f"{runtime.get('sizeBytes', 0) / 2**30:.1f} GB, {why}, with its {len(own)} simulators"
