@@ -236,7 +236,16 @@ if ! git merge-base --is-ancestor "$target" HEAD; then
   merge_status=0
   merge_nightly || merge_status=$?
   if [ "$merge_status" -ne 0 ]; then
-    git merge --abort || fail "Could not cleanly abort the merge from $tag."
+    # Right after a large merge another git process (such as an app polling git status) can
+    # hold the index lock for a moment. A failed abort leaves every later sync stuck.
+    for attempt in $(seq 30); do
+      if [ "$attempt" -eq 30 ] || ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+        git merge --abort || fail "Could not cleanly abort the merge from $tag."
+        break
+      fi
+      git merge --abort 2>/dev/null && break
+      sleep 1
+    done
     [ "$merge_status" -ne 2 ] || fail "Could not install dependencies to finish merging $tag. The next sync tries again."
     printf '%s\n' "$merge_attempt" >"$state/merge-failed"
     fail "Fork commits conflict with $tag. The checked-out fork is unchanged."
