@@ -19,10 +19,10 @@ Agents leave these things behind, and no tool removes them:
 5. iOS simulators that an agent booted and left. One goes after 8 hours, and
    only while the Simulator app is closed, so one on your screen stays.
 6. Simulator systems (8 GB each for iOS) that Xcode downloads and nothing
-   uses. One goes when no simulator has run it for 30 days, or, when none ever
-   has, two weeks after it arrived. Its simulators go with it. It stays when
-   any of them has ever run, because a simulator that ran may hold work that is
-   nowhere else. Simulators that never ran and whose system is gone go too.
+   uses. One goes only when none of its simulators has ever run, because a
+   simulator that ran may hold work that is nowhere else. Then it goes two
+   weeks after it arrived, or 30 days after its last use. Its simulators go
+   with it. Simulators that never ran and whose system is gone go too.
 7. Docker images from deploys. Each deploy leaves one, and the registry keeps
    a copy. An image goes when no container uses it, it is two weeks old, and
    every name it has starts with a registry address, such as
