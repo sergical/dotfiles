@@ -28,7 +28,7 @@ Agents leave these things behind, and no tool removes them:
    a copy. An image goes when no container uses it, it is two weeks old, and
    every name it has starts with a registry address, such as
    registry.cloudflare.com/. An image built here has a plain name, so it stays.
-   Untagged images and build cache older than two weeks go too. Only the
+   Build cache older than two weeks goes too. Only the
    Docker on this Mac is cleaned, never a remote one.
 
 This script removes those, and only those. Each one is rebuilt or downloaded
@@ -394,12 +394,13 @@ def remove_docker_leftovers():
             continue
         count += 1
     age = f"until={DOCKER_IMAGE_AGE // 3600}h"
-    for command in ([*docker, "image", "prune", "-f", "--filter", age], [*docker, "builder", "prune", "-f", "--filter", age]):
-        if DRY_RUN:
-            log(f"  would run: {' '.join(command)}")
-            continue
+    # The default builder is the engine at --host, even when another builder is selected.
+    command = [*docker, "builder", "prune", "-f", "--builder", "default", "--filter", age]
+    if DRY_RUN:
+        log(f"  would run: {' '.join(command)}")
+    else:
         result = subprocess.run(command, capture_output=True, text=True, timeout=900)
-        log(f"docker: {' '.join(command[3:5])}: {'ok' if result.returncode == 0 else 'failed, ' + result.stderr.strip()[-120:]}")
+        log(f"docker: build cache prune: {'ok' if result.returncode == 0 else 'failed, ' + result.stderr.strip()[-120:]}")
     log(f"docker: {count} deploy images {'listed' if DRY_RUN else 'removed'}")
 
 
