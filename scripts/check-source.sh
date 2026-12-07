@@ -32,7 +32,7 @@ while IFS= read -r source_path; do
     run_onchange_after_set-git-hooks.sh.tmpl) ;;
     docs/agent-routing.md|docs/architecture.md|docs/context-loading.md|docs/profiles.md|docs/security.md|docs/skills.md) ;;
     scripts/capture.sh|scripts/check-agent-routing.sh|scripts/check-source.sh|scripts/status.sh|scripts/install-public-skills.sh|scripts/normalize-opencode-user-skills.rb|scripts/test-t3-fork-install-pending.sh) ;;
-    scripts/test-t3-fork-sync-retry.sh) ;;
+    scripts/keep-awake-on-ac.sh|scripts/test-t3-fork-sync-retry.sh) ;;
     dot_Brewfile|dot_gitconfig.tmpl|dot_zprofile|dot_zshrc.tmpl|modify_dot_zshenv) ;;
     dot_cargo/config.toml) ;;
     private_dot_npmrc.tmpl) ;;
