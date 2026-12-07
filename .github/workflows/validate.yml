@@ -118,6 +118,10 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/bin" chezmoi
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
+      - name: Check storage cleanup
+        if: runner.os == 'macOS'
+        run: python3 scripts/test-storage-keeper.py
+
       - name: Render and apply to an isolated home
         shell: bash
         run: |
