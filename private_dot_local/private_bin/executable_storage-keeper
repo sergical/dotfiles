@@ -9,8 +9,11 @@ Agents leave these things behind, and no tool removes them:
    folder is finished (settled, archived or deleted), so open work keeps its
    files. A folder with no thread goes after two weeks without a write.
 2. Build folders in T3 Code worktrees (node_modules, .next, target). They stay
-   after the thread is finished.
-3. Package caches (pnpm, uv, npm, Homebrew) that only grow.
+   after the thread is finished. Scratch workspaces also keep installed Node
+   packages and Python environments. Those go after a week with all owners
+   finished, when no process is using the workspace.
+3. Package caches (pnpm, uv, npm, Homebrew) that only grow. A busy uv cache
+   is retried on the next run until one weekly prune succeeds.
 4. Rex sessions. Agents open a session for a dev server and leave it, with the
    server running or its tab kept open after it stopped. A session goes when
    each of its terminals is in the folder of a finished thread or has stopped,
@@ -66,12 +69,11 @@ DOCKER_IMAGE_AGE = 14 * DAY
 CACHE_PRUNE_EVERY = 7 * DAY
 STATE = os.path.join(HOME, ".local/state/storage-watch")
 T3_STATE_DB = os.path.join(HOME, ".t3/userdata/statev2.sqlite")
+T3_SCRATCH = os.path.join(HOME, ".t3/scratch")
 T3_WORKTREES = os.path.join(HOME, ".t3/worktrees")
 BUILD_FOLDERS = ("node_modules", ".next", ".turbo", ".output", "target")
 CACHE_COMMANDS = (
     ["pnpm", "store", "prune"],
-    # Waits up to 60 s for the cache lock, then gives up. A running tool holds it.
-    ["uv", "cache", "prune"],
     ["npm", "cache", "clean", "--force"],
     ["brew", "cleanup", "--prune=all", "-s"],
 )
@@ -144,14 +146,15 @@ def clean_scratch(threads):
     log(f"scratch: {count} session folders, {total:.1f} GB listed")
 
 
-def thread_folders():
+def thread_folders(*, scratch=False):
     """Map each T3 thread working folder to True when all its threads are finished."""
-    cutoff = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - THREAD_FINISHED_FOR))
+    age = 7 * DAY if scratch else THREAD_FINISHED_FOR
+    cutoff = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - age))
     database = sqlite3.connect(f"file:{T3_STATE_DB}?mode=ro", uri=True, timeout=30)
     try:
         rows = database.execute(
             """
-            select json_extract(payload_json, '$.worktreePath'),
+            select thread_id, json_extract(payload_json, '$.worktreePath'),
                    coalesce(deleted_at, archived_at),
                    json_extract(payload_json, '$.settledAt'),
                    json_extract(payload_json, '$.unsettledAt')
@@ -159,13 +162,29 @@ def thread_folders():
             where json_extract(payload_json, '$.worktreePath') is not null
             """
         ).fetchall()
+        busy = set()
+        if scratch:
+            busy = {row[0] for row in database.execute(
+                "select distinct thread_id from orchestration_v2_projection_runs "
+                "where status not in ('completed', 'cancelled', 'failed', 'interrupted', 'rolled_back')"
+            )}
     finally:
         database.close()
     finished = {}
-    for path, gone, settled, unsettled in rows:
+    roots = set()
+    for thread_id, path, gone, settled, unsettled in rows:
+        if scratch:
+            if not path.startswith(T3_SCRATCH + os.sep) or os.path.normpath(path) != path:
+                continue
+            relative = os.path.relpath(path, T3_SCRATCH)
+            if os.sep not in relative:
+                roots.add(path)
+            path = os.path.join(T3_SCRATCH, relative.split(os.sep, 1)[0])
         is_gone = bool(gone) and gone < cutoff
         is_settled = bool(settled) and settled < cutoff and (not unsettled or unsettled < settled)
-        finished[path] = finished.get(path, True) and (is_gone or is_settled)
+        finished[path] = finished.get(path, True) and thread_id not in busy and (is_gone or is_settled)
+    if scratch:
+        return {path: finished[path] for path in roots}
     return finished
 
 
@@ -196,6 +215,68 @@ def clean_worktrees(threads):
             total += remove(path, "build folder of a finished thread")
             count += 1
     log(f"worktrees: {count} build folders of finished threads, {total:.1f} GB listed")
+
+
+def installed_dependencies(root, name, files):
+    path = os.path.join(root, name)
+    if name == ".venv":
+        return bool({"pyproject.toml", "requirements.txt", "uv.lock"} & files) and os.path.isfile(
+            os.path.join(path, "pyvenv.cfg")
+        )
+    markers = (".package-lock.json", ".modules.yaml", ".yarn-integrity", ".yarn-state.yml")
+    return "package.json" in files and any(os.path.isfile(os.path.join(path, marker)) for marker in markers)
+
+
+def scratch_dependencies(workspace):
+    for root, folders, files in os.walk(workspace):
+        for name in ("node_modules", ".venv"):
+            if name not in folders:
+                continue
+            path = os.path.join(root, name)
+            if os.path.islink(path) or not installed_dependencies(root, name, set(files)):
+                continue
+            # Tracked fixtures and nested Git checkouts may contain the only copy of a file.
+            parent = root
+            while parent != workspace and not os.path.lexists(os.path.join(parent, ".git")):
+                parent = os.path.dirname(parent)
+            if os.path.lexists(os.path.join(parent, ".git")):
+                tracked = subprocess.run(["git", "-C", root, "ls-files", "--with-tree=HEAD", "--", name],
+                                         capture_output=True, timeout=30)
+                if tracked.returncode or tracked.stdout:
+                    continue
+            if not any(".git" in dirs or ".git" in names for _, dirs, names in os.walk(path, onerror=raise_walk_error)):
+                yield path
+        depth = root[len(workspace):].count(os.sep)
+        folders[:] = [name for name in folders if depth < 4 and not name.startswith(".")
+                      and name not in ("node_modules", "fixtures", "__fixtures__", "testdata", "vendor",
+                                       "build", "dist", "target", "__pycache__")]
+
+
+def raise_walk_error(error):
+    raise error
+
+
+def clean_scratch_dependencies():
+    for workspace, finished in thread_folders(scratch=True).items():
+        if not finished or os.path.realpath(workspace) != workspace:
+            continue
+        paths = list(scratch_dependencies(workspace))
+        if not paths:
+            continue
+        # cwd, mappings and open files catch running tools even after their thread settled.
+        names = run("lsof", "-nP", "-Fn", timeout=60).splitlines()
+        if any(n == "n" + workspace or n.startswith("n" + workspace + os.sep) for n in names):
+            continue
+        if workspace in run("ps", "-Ao", "command=") or not thread_folders(scratch=True).get(workspace):
+            continue
+        total = 0
+        for path in paths:
+            if os.path.realpath(path) != path:
+                continue
+            total += remove(path, "installed dependencies of a finished scratch workspace")
+            if not DRY_RUN and os.path.lexists(path):
+                raise OSError(f"could not fully remove {path}")
+        log(f"scratch dependencies: {len(paths)} folders, {total:.1f} GB listed in {os.path.basename(workspace)}")
 
 
 def rex(*arguments):
@@ -398,26 +479,36 @@ def remove_docker_leftovers():
     log(f"docker: {count} deploy images {'listed' if DRY_RUN else 'removed'}")
 
 
+def prune_cache(command):
+    if not shutil.which(command[0]):
+        return False
+    if DRY_RUN:
+        log(f"  would run: {' '.join(command)}")
+        return False
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=900,
+                                env={**os.environ, "UV_LOCK_TIMEOUT": "60"})
+    except subprocess.TimeoutExpired:
+        log(f"caches: {' '.join(command)}: stopped after 15 minutes")
+        return False
+    log(f"caches: {' '.join(command)}: {'ok' if result.returncode == 0 else 'skipped, ' + result.stderr.strip()[-120:]}")
+    return result.returncode == 0
+
+
+def prune_due(stamp):
+    return not os.path.exists(stamp) or time.time() - os.path.getmtime(stamp) >= CACHE_PRUNE_EVERY
+
+
 def prune_caches():
-    stamp = os.path.join(STATE, "caches-pruned")
-    if os.path.exists(stamp) and time.time() - os.path.getmtime(stamp) < CACHE_PRUNE_EVERY:
-        return
-    for command in CACHE_COMMANDS:
-        if not shutil.which(command[0]):
-            continue
-        if DRY_RUN:
-            log(f"  would run: {' '.join(command)}")
-            continue
-        try:
-            result = subprocess.run(
-                command, capture_output=True, text=True, timeout=900,
-                env={**os.environ, "UV_LOCK_TIMEOUT": "60"},
-            )
-            log(f"caches: {' '.join(command)}: {'ok' if result.returncode == 0 else 'skipped, ' + result.stderr.strip()[-120:]}")
-        except subprocess.TimeoutExpired:
-            log(f"caches: {' '.join(command)}: stopped after 15 minutes")
-    if not DRY_RUN:
-        open(stamp, "w").close()
+    weekly = os.path.join(STATE, "caches-pruned")
+    if prune_due(weekly):
+        for command in CACHE_COMMANDS:
+            prune_cache(command)
+        if not DRY_RUN:
+            open(weekly, "w").close()
+    uv = os.path.join(STATE, "uv-cache-pruned")
+    if prune_due(uv) and prune_cache(["uv", "cache", "prune"]):
+        open(uv, "w").close()
 
 
 def notify_if_low(free):
@@ -447,6 +538,7 @@ def main():
     clean_scratch(threads)
     clean_worktrees(threads)
     for step in (
+        clean_scratch_dependencies,
         lambda: close_rex_sessions(threads),
         shut_down_simulators,
         remove_unused_simulator_systems,
