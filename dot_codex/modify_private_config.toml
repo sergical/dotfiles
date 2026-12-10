@@ -1,11 +1,18 @@
 #!/bin/sh
-# Chezmoi owns only the Codex reasoning effort. Codex writes the rest of this
-# file (model, project trust, plugins, MCP servers, app state), so keep it as is.
+# Chezmoi owns only the Codex reasoning effort and the token limit of its skill
+# list. Codex writes the rest of this file (model, project trust, plugins, MCP
+# servers, app state), so keep it as is.
 exec awk '
 function put() { print "model_reasoning_effort = \"xhigh\""; done = 1 }
+function put_skills() { print "max_context_tokens = 10000"; skills_done = 1 }
 /^\[/ && !done { put() }
 !in_table && /^[ \t]*model_reasoning_effort[ \t]*=/ { if (!done) put(); next }
-/^\[/ { in_table = 1 }
+in_skills && /^[ \t]*max_context_tokens[ \t]*=/ { next }
+/^\[/ { in_table = 1; in_skills = 0 }
 { print }
-END { if (!done) put() }
+/^\[skills\][ \t]*(#.*)?$/ { in_skills = 1; put_skills() }
+END {
+  if (!done) put()
+  if (!skills_done) { print "\n[skills]"; put_skills() }
+}
 '

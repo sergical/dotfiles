@@ -182,6 +182,7 @@ jobs:
           test -f "$HOME/.gemini/config/skills/full-send/SKILL.md"
           jq empty "$HOME/.codex/hooks.json"
           grep -qx 'model_reasoning_effort = "xhigh"' "$HOME/.codex/config.toml"
+          grep -qx 'max_context_tokens = 10000' "$HOME/.codex/config.toml"
           jq empty "$HOME/.pi/agent/settings.json"
           test -f "$HOME/.config/opencode/agents/plan.md"
           test ! -e "$HOME/.claude/agents"
