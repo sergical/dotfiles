@@ -27,7 +27,7 @@ outside the repository.
 | `~/.gemini/AGENTS.md` | `dot_gemini/symlink_AGENTS.md` | Antigravity global context symlink to `~/.agents/AGENTS.md` |
 | `~/.gemini/config/skills` | `dot_gemini/config/symlink_skills` | Antigravity global skills symlink to `~/.agents/skills` |
 | `~/.claude/` | `private_dot_claude/` | Claude instructions and settings |
-| `~/.codex/` | `dot_codex/` | Link to the shared instructions, hooks, and `model_reasoning_effort` in `config.toml`. Codex owns the rest of that file. |
+| `~/.codex/` | `dot_codex/` | Link to the shared instructions, hooks, and `model_reasoning_effort` and `skills.max_context_tokens` in `config.toml`. Codex owns the rest of that file. |
 | `~/.config/opencode/` | `private_dot_config/private_opencode/` | OpenCode2 settings and the `plan` agent |
 | `~/.pi/agent/` | `private_dot_pi/agent/` | Pi settings and the link to the shared instructions |
 
