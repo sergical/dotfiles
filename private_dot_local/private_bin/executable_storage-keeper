@@ -323,8 +323,6 @@ def clean_xcode_caches():
     root = Path(HOME) / "Library/Developer/Xcode/DerivedData"
     if root.resolve() != root or not root.is_dir():
         return
-    if any(Path(cmd).name in ("Xcode", "xcodebuild") for cmd in run("ps", "-Ao", "comm=").splitlines()):
-        return
     cutoff = time.time() - DAY
     count = 0
     for folder in root.iterdir():
@@ -340,11 +338,13 @@ def clean_xcode_caches():
         if in_use(folder) or not workspace_removed(folder):
             continue
         for path in paths:
-            if path.resolve() == path:
-                remove(str(path), "Xcode cache of a removed agent workspace")
-                if not DRY_RUN and path.exists():
-                    raise OSError(f"could not fully remove {path}")
-                count += 1
+            if path.resolve() != path:
+                continue
+            remove(str(path), "Xcode cache of a removed agent workspace")
+            if not DRY_RUN and path.exists():
+                log(f"Xcode: could not fully remove {path}")
+                continue
+            count += 1
     log(f"Xcode cache folders: {count} {'listed' if DRY_RUN else 'removed'}")
 
 
