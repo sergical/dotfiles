@@ -32,6 +32,8 @@ Agents leave these things behind, and no tool removes them:
    registry.cloudflare.com/. An image built here has a plain name, so it stays.
    Build cache older than two weeks goes too. Only the
    Docker on this Mac is cleaned, never a remote one.
+8. Old Xcode caches for removed agent workspaces and duplicate audio in
+   Readily's shutdown test simulator. Both get a day before cleanup.
 
 This script removes those, and only those. Each one is rebuilt or downloaded
 again when needed. It never removes a worktree, source files, git data, or
@@ -46,11 +48,15 @@ cleanup, it shows a notification, because what is left needs a person.
 """
 
 import calendar
+import hashlib
 import json
 import os
+from pathlib import Path
+import plistlib
 import re
 import shutil
 import sqlite3
+import stat
 import subprocess
 import time
 
@@ -277,6 +283,136 @@ def clean_scratch_dependencies():
             if not DRY_RUN and os.path.lexists(path):
                 raise OSError(f"could not fully remove {path}")
         log(f"scratch dependencies: {len(paths)} folders, {total:.1f} GB listed in {os.path.basename(workspace)}")
+
+
+def local_plist(path):
+    """Skip missing, unreadable or redirected metadata rather than guessing what it owns."""
+    if path.resolve() != path:
+        return {}
+    try:
+        with path.open("rb") as file:
+            value = plistlib.load(file)
+        return value if isinstance(value, dict) else {}
+    except (OSError, plistlib.InvalidFileException, ValueError):
+        return {}
+
+
+def in_use(folder):
+    prefix = "n" + str(folder)
+    return any(line == prefix or line.startswith(prefix + "/")
+               for line in run("lsof", "-nP", "-Fn", timeout=60).splitlines())
+
+
+def workspace_removed(folder):
+    project = Path(local_plist(folder / "info.plist").get("WorkspacePath") or "")
+    if not project.is_absolute() or project.suffix not in (".xcodeproj", ".xcworkspace") or ".." in project.parts:
+        return False
+    # An unmounted drive or a project file being regenerated is not a removed checkout.
+    roots = (Path(T3_WORKTREES), Path(T3_SCRATCH), Path(f"/private/tmp/claude-{os.getuid()}"))
+    parent = project.parent.resolve()
+    if not any(root in parent.parents and root.is_dir() and root.resolve() == root for root in roots):
+        return False
+    try:
+        project.parent.lstat()
+    except FileNotFoundError:
+        return True
+    return False
+
+
+def clean_xcode_caches():
+    root = Path(HOME) / "Library/Developer/Xcode/DerivedData"
+    if root.resolve() != root or not root.is_dir():
+        return
+    cutoff = time.time() - DAY
+    count = 0
+    for folder in root.iterdir():
+        if folder.is_symlink() or not folder.is_dir() or not workspace_removed(folder):
+            continue
+        # Keep Swift package checkouts, Git repositories, build logs and test results.
+        paths = [folder / name for name in ("Build", "Index.noindex", "SourcePackages/artifacts")]
+        paths = [p for p in paths if p.resolve() == p and p.is_dir()]
+        if not paths or folder.stat().st_mtime > cutoff or (folder / "info.plist").stat().st_mtime > cutoff:
+            continue
+        if any(p.stat().st_mtime > cutoff or written_since(p, cutoff) for p in paths):
+            continue
+        if in_use(folder) or not workspace_removed(folder):
+            continue
+        for path in paths:
+            if path.resolve() != path:
+                continue
+            remove(str(path), "Xcode cache of a removed agent workspace")
+            if not DRY_RUN and path.exists():
+                log(f"Xcode: could not fully remove {path}")
+                continue
+            count += 1
+    log(f"Xcode cache folders: {count} {'listed' if DRY_RUN else 'removed'}")
+
+
+def test_simulator_off(device):
+    info = local_plist(device / "device.plist")
+    return info.get("name") == "Readily tests" and info.get("state") == 1  # CoreSimulator shutdown
+
+
+def audio_signature(path):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or path.resolve() != path:
+        return None
+    return info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
+def audio_hash(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.digest()
+
+
+def clean_test_downloads():
+    devices = Path(HOME) / "Library/Developer/CoreSimulator/Devices"
+    bundle = "com.sergical.readily"
+    cutoff = time.time_ns() - DAY * 10**9
+    for device in devices.glob("*"):
+        if not test_simulator_off(device):
+            continue
+        apps = device / "data/Containers/Data/Application"
+        for app in apps.glob("*"):
+            metadata = app / ".com.apple.mobile_container_manager.metadata.plist"
+            if local_plist(metadata).get("MCMMetadataIdentifier") != bundle:
+                continue
+            # Only the test library's per-run temporary folders and URLSession downloads.
+            downloads = app / "Library/Caches/com.apple.nsurlsessiond/Downloads" / bundle
+            tracks = [p for p in (app / "tmp").glob("*/*.mp3")
+                      if re.fullmatch(r"[0-9A-Fa-f-]{36}", p.parent.name) and re.fullmatch(r"[a-f0-9]{24}\.mp3", p.name)]
+            groups = {}
+            for path in tracks + list(downloads.glob("CFNetworkDownload_*.tmp")):
+                sig = audio_signature(path)
+                if sig and sig[1] and sig[2] < cutoff:
+                    groups.setdefault(sig[1], []).append((path, sig))
+            # Hash only repeated sizes. A cache file can never be the surviving copy.
+            duplicates = []
+            for group in groups.values():
+                if len(group) < 2 or not any(p.suffix == ".mp3" for p, _ in group):
+                    continue
+                kept = {}
+                for path, sig in sorted(group, key=lambda pair: (pair[0].suffix != ".mp3", -pair[1][2])):
+                    digest = audio_hash(path)
+                    if digest in kept:
+                        duplicates.append((path, sig, *kept[digest]))
+                    elif path.suffix == ".mp3":
+                        kept[digest] = (path, sig)
+            if not duplicates or in_use(app):
+                continue
+            removed = 0
+            for path, sig, original, saved in duplicates:
+                if not test_simulator_off(device) or local_plist(metadata).get("MCMMetadataIdentifier") != bundle:
+                    break
+                if audio_signature(original) != saved or audio_signature(path) != sig:
+                    continue
+                if not DRY_RUN:
+                    path.unlink()
+                removed += sig[1]
+            log(f"duplicate test audio: {removed / 2**30:.1f} GB {'listed' if DRY_RUN else 'removed'}")
 
 
 def rex(*arguments):
@@ -539,6 +675,8 @@ def main():
     clean_worktrees(threads)
     for step in (
         clean_scratch_dependencies,
+        clean_xcode_caches,
+        clean_test_downloads,
         lambda: close_rex_sessions(threads),
         shut_down_simulators,
         remove_unused_simulator_systems,

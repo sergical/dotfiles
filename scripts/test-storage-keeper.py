@@ -1,8 +1,9 @@
-"""Exercise the two scratch and cache cleanup schedules in an isolated home."""
+"""Exercise Storage Keeper in an isolated home."""
 
 import json
 import os
 from pathlib import Path
+import plistlib
 import runpy
 import sqlite3
 import subprocess
@@ -24,6 +25,75 @@ class StorageKeeperTest(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.keeper = runpy.run_path(str(SOURCE))
+
+    def test_removed_workspaces_lose_old_build_products_but_keep_sources_and_logs(self):
+        root = self.home / "Library/Developer/Xcode/DerivedData"
+        worktrees = Path(self.keeper["T3_WORKTREES"])
+        old = time.time() - 2 * 86400
+        for name in ("removed", "active", "recent", "building", "other"):
+            project = (self.home / "src" if name == "other" else worktrees) / "example" / name
+            if name == "active":
+                project.mkdir(parents=True)  # Project file may be temporarily absent during generation.
+            folder = root / name
+            folder.mkdir(parents=True)
+            (folder / "info.plist").write_bytes(plistlib.dumps({"WorkspacePath": str(project / "App.xcodeproj")}))
+            for path in ("Build/app", "Index.noindex/db", "SourcePackages/artifacts/lib", "Logs/log",
+                         "SourcePackages/checkouts/source", "SourcePackages/repositories/git"):
+                file = folder / path
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text("data")
+            if name != "recent":
+                for path in [folder, *folder.rglob("*")]:
+                    os.utime(path, (old, old))
+        clean = self.keeper["clean_xcode_caches"]
+        with (root / "building/Build/app").open():
+            with patch.dict(clean.__globals__, DRY_RUN=True):
+                clean()
+            self.assertTrue((root / "removed/Build/app").exists())
+            clean()
+        for folder in root.iterdir():
+            for path in ("Build/app", "Index.noindex/db", "SourcePackages/artifacts/lib"):
+                self.assertEqual((folder / path).exists(), folder.name != "removed", folder / path)
+            for path in ("Logs/log", "SourcePackages/checkouts/source", "SourcePackages/repositories/git"):
+                self.assertEqual((folder / path).read_text(), "data")
+
+    def test_only_old_duplicates_in_the_shutdown_test_app_are_removed(self):
+        devices = self.home / "Library/Developer/CoreSimulator/Devices"
+        bundle = "com.sergical.readily"
+        old = time.time() - 3 * 86400
+        copies = {}
+        for name, state, identifier in (("Readily tests", 1, bundle), ("Readily tests", 3, bundle),
+                                        ("iPhone", 1, bundle), ("Readily tests", 1, "example.other")):
+            device = devices / str(len(copies))
+            app = device / "data/Containers/Data/Application/example"
+            app.mkdir(parents=True)
+            (device / "device.plist").write_bytes(plistlib.dumps({"name": name, "state": state}))
+            (app / ".com.apple.mobile_container_manager.metadata.plist").write_bytes(
+                plistlib.dumps({"MCMMetadataIdentifier": identifier}))
+            files = []
+            for n, content in enumerate((b"same", b"same", b"else", b"same")):
+                path = app / "tmp" / f"00000000-0000-4000-8000-{n:012}" / ("a" * 24 + ".mp3")
+                path.parent.mkdir(parents=True)
+                path.write_bytes(content)
+                if n != 3:
+                    os.utime(path, (old + n, old + n))
+                files.append(path)
+            cache = app / "Library/Caches/com.apple.nsurlsessiond/Downloads" / bundle
+            cache.mkdir(parents=True)
+            for n, content in enumerate((b"same", b"only")):
+                path = cache / f"CFNetworkDownload_{n}.tmp"
+                path.write_bytes(content)
+                os.utime(path, (old, old))
+                files.append(path)
+            copies[device] = files
+        clean = self.keeper["clean_test_downloads"]
+        with patch.dict(clean.__globals__, DRY_RUN=True):
+            clean()
+        self.assertTrue(all(p.exists() for files in copies.values() for p in files))
+        clean()
+        for device, files in copies.items():
+            expected = [False, True, True, True, False, True] if device.name == "0" else [True] * 6
+            self.assertEqual([path.exists() for path in files], expected, device)
 
     def test_busy_uv_retries_while_other_tools_stay_on_the_weekly_schedule(self):
         state = Path(self.keeper["STATE"])
