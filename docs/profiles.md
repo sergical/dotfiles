@@ -12,10 +12,21 @@ Initialization stores profile choices in the machine-local Chezmoi config.
 | All Macs | Every 15 minutes, `cargo-build-gc` empties old Cargo build folders. Every six hours, `storage-keeper` cleans up finished agent work, unused simulator systems and old deploy images. It also checks package caches weekly and logs free space. |
 
 Storage Keeper waits a day before cleaning up Xcode builds, indexes and downloaded
-package artifacts for removed agent workspaces. It keeps logs, source checkouts
-and archives. In the shutdown simulator named `Readily tests`, it compares
-temporary audio and downloaded files older than a day by content. It always
-keeps an MP3 for each recording. Other simulators' app data stays untouched.
+package artifacts for removed agent workspaces. It leaves source checkouts alone.
+In the shutdown simulator named `Readily tests`, it compares temporary audio
+and downloaded files by content after 12 hours on personal Macs and a day
+elsewhere. It keeps one MP3 per recording and leaves other simulators alone.
+
+On personal Macs, Storage Keeper removes finished Readily verification build
+products after a day. After seven days it retires recordings, logs and results of
+successful tests in finished and archived workspaces, keeping the latest success
+per test in each workspace. Failed and incomplete runs stay.
+
+The personal profile also measures disk use by category every six hours.
+It logs growth of at least 500 MB and sends a notification below 80 GB free or
+when a category has grown by at least 5 GB since its last successful reading
+with less than 160 GB free. Each alert appears at most once a day. These
+thresholds never trigger extra deletions.
 
 Initialization also asks for `executor_url`, the hosted Executor MCP address.
 When set, it configures Executor for Antigravity, OpenCode and Pi. The private

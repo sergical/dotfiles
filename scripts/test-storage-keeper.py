@@ -95,6 +95,127 @@ class StorageKeeperTest(unittest.TestCase):
             expected = [False, True, True, True, False, True] if device.name == "0" else [True] * 6
             self.assertEqual([path.exists() for path in files], expected, device)
 
+        candidate = copies[devices / "0"][3]
+        queue_copy = candidate.parent.parent / ("queue-" + candidate.parent.name + ".downloads") / candidate.name
+        queue_copy.parent.mkdir()
+        queue_copy.write_bytes(candidate.read_bytes())
+        yesterday = time.time() - 18 * 3600
+        os.utime(queue_copy, (yesterday - 1, yesterday - 1))
+        os.utime(candidate, (yesterday, yesterday))
+        clean()
+        self.assertTrue(candidate.exists())
+        with patch.dict(clean.__globals__, PERSONAL=True):
+            clean()
+        self.assertTrue(candidate.exists())
+        self.assertFalse(copies[devices / "0"][1].exists())
+        self.assertFalse(queue_copy.exists())
+
+    def test_only_superseded_successes_of_idle_workspaces_expire(self):
+        old = time.time() - 10 * 86400
+        root = self.home / "src/readily-worktree-archive"
+        def record(day, verdict):
+            path = root / "example/proof/verify" / f"202611{day:02}-093000"
+            bundle = path / "testPlayback-093001.xcresult"
+            bundle.mkdir(parents=True)
+            (bundle / "Info.plist").write_bytes(plistlib.dumps({"rootId": {"hash": "result"}}))
+            report = bundle.with_suffix(".log")
+            report.write_text(verdict + "\n")
+            movie = bundle.with_suffix(".mp4")
+            movie.write_bytes(b"video")
+            for entry in (bundle, bundle / "Info.plist", report, movie):
+                os.utime(entry, (old + day, old + day))
+            return bundle, report, movie
+
+        success = "** TEST EXECUTE SUCCEEDED **"
+        expired = record(1, success)
+        failed = record(2, "** TEST EXECUTE FAILED **")
+        incomplete = record(3, "Starting tests")
+        recent = record(4, success)
+        recent[2].touch()
+        latest = record(5, success)
+        cleanup = self.keeper["clean_verification"]
+        with patch.dict(cleanup.__globals__, DRY_RUN=True):
+            cleanup({})
+        with expired[1].open():
+            cleanup({})
+            self.assertTrue(all(path.exists() for path in expired))
+        cleanup({})
+        self.assertFalse(any(path.exists() for path in expired))
+        for files in (failed, incomplete, recent, latest):
+            self.assertTrue(all(path.exists() for path in files))
+
+    def test_only_untracked_verification_builds_in_finished_workspaces_expire(self):
+        db = Path(self.keeper["T3_STATE_DB"])
+        db.parent.mkdir(parents=True)
+        root = Path(self.keeper["T3_WORKTREES"]) / "readily"
+        old = time.time() - 2 * 86400
+        connection = sqlite3.connect(db)
+        self.addCleanup(connection.close)
+        connection.executescript("""
+            create table orchestration_v2_projection_threads
+                (thread_id text, payload_json text, archived_at text, deleted_at text);
+            create table orchestration_v2_projection_runs (thread_id text, status text);
+        """)
+        with connection:
+            for name in ("done", "busy", "tracked"):
+                project = root / name
+                derived = project / "build/verify/derived"
+                (derived / "Build").mkdir(parents=True)
+                (derived / "info.plist").write_bytes(plistlib.dumps({"WorkspacePath": str(project / "Readily.xcodeproj")}))
+                (derived / "Build/app").write_text("binary")
+                (derived / "Logs").mkdir()
+                for item in derived.rglob("*"):
+                    os.utime(item, (old, old))
+                subprocess.run(["git", "init", "-q", str(project)], check=True)
+                if name == "tracked":
+                    subprocess.run(["git", "-C", str(project), "add", "-f", "build"], check=True)
+                subprocess.run(["git", "-C", str(project), "-c", "user.name=Example", "-c", "user.email=test@example.invalid",
+                                "commit", "--allow-empty", "-qm", "Start"], check=True)
+                connection.execute("insert into orchestration_v2_projection_threads values (?, ?, '2020-01-01', null)",
+                                   (name, json.dumps({"worktreePath": str(project)})))
+            connection.execute("insert into orchestration_v2_projection_runs values ('busy', 'running')")
+        self.keeper["clean_verification"](self.keeper["thread_folders"]())
+        for project in root.iterdir():
+            self.assertEqual((project / "build/verify/derived/Build/app").exists(), project.name != "done")
+            self.assertTrue((project / "build/verify/derived/Logs").is_dir())
+
+    def test_growth_reports_the_directory_that_grew_and_dry_runs_preserve_the_baseline(self):
+        state = Path(self.keeper["STATE"])
+        state.mkdir(parents=True)
+        simulator = self.home / "Library/Developer/CoreSimulator/Devices"
+        simulator.mkdir(parents=True)
+        # Exercise du on real files without allocating gigabytes.
+        sample = simulator / "recording"
+        sample.write_bytes(b"abc" * 4096)
+        measure = self.keeper["storage_growth"]
+        with patch.dict(measure.__globals__, DRY_RUN=True):
+            measure()
+        self.assertFalse(list(state.iterdir()))
+        self.assertEqual(measure(), ("", False))
+        baseline = state / "categories.json"
+        self.assertGreater(json.loads(baseline.read_text())["Simulators"], 0)
+        with patch.dict(measure.__globals__, measure_storage=lambda: {"Simulators": 7_000_000_000}):
+            changes, rapid = measure()
+        self.assertTrue(rapid)
+        self.assertIn("Simulators", changes)
+
+        with patch.dict(measure.__globals__, measure_storage=lambda: {}):
+            measure()
+        self.assertIn("Simulators", json.loads(baseline.read_text()))
+
+    def test_a_growth_warning_does_not_hide_a_later_low_space_warning(self):
+        state = Path(self.keeper["STATE"])
+        state.mkdir(parents=True)
+        notify = self.keeper["notify_if_low"]
+        # Keep the real notification history, intercept only the Mac's delivery.
+        with patch.dict(notify.__globals__, FLOOR_GB=80, PERSONAL=True), patch("subprocess.run") as deliver:
+            for free in (300, 120, 110, 75, 70):
+                notify(free, "Builds +6 GB", True)
+            notices = [call.args[0][-1] for call in deliver.call_args_list]
+        self.assertEqual(len(notices), 2)
+        self.assertIn("120 GB", notices[0])
+        self.assertIn("75 GB", notices[1])
+
     def test_busy_uv_retries_while_other_tools_stay_on_the_weekly_schedule(self):
         state = Path(self.keeper["STATE"])
         state.mkdir(parents=True)
