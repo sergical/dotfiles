@@ -33,7 +33,9 @@ Agents leave these things behind, and no tool removes them:
    Build cache older than two weeks goes too. Only the
    Docker on this Mac is cleaned, never a remote one.
 8. Old Xcode caches for removed agent workspaces and duplicate audio in
-   Readily's shutdown test simulator. Both get a day before cleanup.
+   Readily's shutdown test simulator. Personal Macs compare audio after 12 hours.
+9. On personal Macs, verification builds from finished work and superseded
+   successful test runs. Keep failures and the most recent success per test.
 
 This script removes those, and only those. Each one is rebuilt or downloaded
 again when needed. It never removes a worktree, source files, git data, or
@@ -43,6 +45,7 @@ their own tool, cargo-build-gc.
 It logs free space on each run. When free space is under the floor after the
 cleanup, it shows a notification, because what is left needs a person.
 
+  STORAGE_KEEPER_PERSONAL=1  monitor growth and retire old verification results
   STORAGE_KEEPER_DRY_RUN=1   print what would go, change nothing
   STORAGE_KEEPER_FLOOR_GB    notify under this much free space (default 100)
 """
@@ -62,7 +65,9 @@ import time
 
 HOME = os.path.expanduser("~")
 DRY_RUN = os.environ.get("STORAGE_KEEPER_DRY_RUN") == "1"
+PERSONAL = os.environ.get("STORAGE_KEEPER_PERSONAL") == "1"
 FLOOR_GB = int(os.environ.get("STORAGE_KEEPER_FLOOR_GB") or 100)
+GB = 1_000_000_000 if PERSONAL else 2**30
 DAY = 86400
 # A thread that the user reopens within a day keeps its files.
 THREAD_FINISHED_FOR = 1 * DAY
@@ -90,7 +95,7 @@ def log(text):
 
 
 def free_gb():
-    return shutil.disk_usage(HOME).free / 2**30
+    return shutil.disk_usage(HOME).free / GB
 
 
 def remove(path, why):
@@ -152,7 +157,7 @@ def clean_scratch(threads):
     log(f"scratch: {count} session folders, {total:.1f} GB listed")
 
 
-def thread_folders(*, scratch=False):
+def thread_folders(*, scratch=False, check_busy=False):
     """Map each T3 thread working folder to True when all its threads are finished."""
     age = 7 * DAY if scratch else THREAD_FINISHED_FOR
     cutoff = time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(time.time() - age))
@@ -169,7 +174,7 @@ def thread_folders(*, scratch=False):
             """
         ).fetchall()
         busy = set()
-        if scratch:
+        if scratch or check_busy:
             busy = {row[0] for row in database.execute(
                 "select distinct thread_id from orchestration_v2_projection_runs "
                 "where status not in ('completed', 'cancelled', 'failed', 'interrupted', 'rolled_back')"
@@ -371,7 +376,7 @@ def audio_hash(path):
 def clean_test_downloads():
     devices = Path(HOME) / "Library/Developer/CoreSimulator/Devices"
     bundle = "com.sergical.readily"
-    cutoff = time.time_ns() - DAY * 10**9
+    cutoff = time.time_ns() - (DAY // 2 if PERSONAL else DAY) * 10**9
     for device in devices.glob("*"):
         if not test_simulator_off(device):
             continue
@@ -382,8 +387,10 @@ def clean_test_downloads():
                 continue
             # Only the test library's per-run temporary folders and URLSession downloads.
             downloads = app / "Library/Caches/com.apple.nsurlsessiond/Downloads" / bundle
+            test_id = r"[0-9A-Fa-f-]{36}"
+            test_folder = rf"(?:{test_id}|queue-{test_id}\.downloads)" if PERSONAL else test_id
             tracks = [p for p in (app / "tmp").glob("*/*.mp3")
-                      if re.fullmatch(r"[0-9A-Fa-f-]{36}", p.parent.name) and re.fullmatch(r"[a-f0-9]{24}\.mp3", p.name)]
+                      if re.fullmatch(test_folder, p.parent.name) and re.fullmatch(r"[a-f0-9]{24}\.mp3", p.name)]
             groups = {}
             for path in tracks + list(downloads.glob("CFNetworkDownload_*.tmp")):
                 sig = audio_signature(path)
@@ -412,7 +419,7 @@ def clean_test_downloads():
                 if not DRY_RUN:
                     path.unlink()
                 removed += sig[1]
-            log(f"duplicate test audio: {removed / 2**30:.1f} GB {'listed' if DRY_RUN else 'removed'}")
+            log(f"duplicate test audio: {removed / GB:.1f} GB {'listed' if DRY_RUN else 'removed'}")
 
 
 def rex(*arguments):
@@ -647,15 +654,151 @@ def prune_caches():
         open(uv, "w").close()
 
 
-def notify_if_low(free):
-    stamp = os.path.join(STATE, "notified")
-    if free >= FLOOR_GB or DRY_RUN:
+def verification_outputs(workspace, cutoff):
+    """Readily's verifier appends a timestamp to a suite or test name for each attempt."""
+    successes = {}
+    directory = workspace / "proof/verify"
+    if directory.resolve() != directory:
         return
+    for bundle in directory.glob("*/*.xcresult"):
+        match = re.fullmatch(r"(units|all-flows|test\w+)-\d{6}", bundle.stem)
+        if not match or not re.fullmatch(r"\d{8}-\d{6}", bundle.parent.name):
+            continue
+        report = bundle.with_suffix(".log")
+        if bundle.resolve() != bundle or report.resolve() != report or not report.is_file():
+            continue
+        if not local_plist(bundle / "Info.plist").get("rootId"):
+            continue
+        # Killed or failed runs may be the only evidence of a bug.
+        with report.open("rb") as stream:
+            stream.seek(max(0, report.stat().st_size - 4096))
+            verdicts = re.findall(rb"^\*\* TEST(?: EXECUTE)? (SUCCEEDED|FAILED) \*\*$", stream.read(), re.M)
+        if verdicts == [b"SUCCEEDED"]:
+            successes.setdefault(match[1], []).append((report.stat().st_mtime_ns, bundle))
+
+    for runs in successes.values():
+        for _, bundle in sorted(runs, reverse=True)[1:]:
+            movie = bundle.with_suffix(".mp4")
+            outputs = [bundle, bundle.with_suffix(".log")]
+            if movie.is_file():
+                outputs.append(movie)
+            if any(p.resolve() != p or p.stat().st_mtime > cutoff for p in outputs):
+                continue
+            if not written_since(bundle, cutoff):
+                yield from outputs
+
+
+def verification_builds(workspace, cutoff):
+    for name in ("derived", "derived-units"):
+        derived = workspace / "build/verify" / name
+        project = local_plist(derived / "info.plist").get("WorkspacePath")
+        if project != str(workspace / "Readily.xcodeproj"):
+            continue
+        for child in ("Build", "Index.noindex", "SourcePackages/artifacts"):
+            folder = derived / child
+            if (folder.resolve() == folder and folder.is_dir()
+                    and folder.stat().st_mtime < cutoff and not written_since(folder, cutoff)):
+                yield folder
+
+
+def clean_verification(threads):
+    roots = (Path(T3_WORKTREES) / "readily", Path(HOME) / "src/readily-worktree-archive")
+    for root in roots:
+        if not root.is_dir() or root.resolve() != root:
+            continue
+        for workspace in root.iterdir():
+            if not workspace.is_dir() or workspace.is_symlink():
+                continue
+            archived = root == roots[1]
+            if not archived and not threads.get(str(workspace)):
+                continue
+            try:
+                retire_verification(workspace, archived)
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
+                log(f"verification workspace skipped: {error}")
+
+
+def retire_verification(workspace, archived):
+    paths = list(verification_outputs(workspace, time.time() - 7 * DAY))
+    if not archived:
+        paths.extend(verification_builds(workspace, time.time() - DAY))
+    if not paths or in_use(workspace):
+        return
+    if archived:
+        if os.path.lexists(workspace / ".git"):
+            return
+    else:
+        if not thread_folders(check_busy=True).get(str(workspace)):
+            return
+        tracked = run("git", "-C", str(workspace), "ls-files", "--with-tree=HEAD", "--", "build/verify", "proof/verify")
+        if tracked:
+            return
+    for path in paths:
+        if path.resolve() != path:
+            continue
+        log(f"  {'would retire' if DRY_RUN else 'retiring'} {path.relative_to(workspace.parent)}")
+        if not DRY_RUN:
+            if path.is_dir():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
+
+
+def measure_storage():
+    """Log category totals, never individual project names or filenames."""
+    groups = {
+        "Simulators": "Library/Developer/CoreSimulator/Devices",
+        "Xcode builds": "Library/Developer/Xcode/DerivedData",
+        "Worktrees": ".t3/worktrees",
+        "Test archives": "src/readily-worktree-archive",
+        "Rust builds": ".cargo/build",
+        "Package store": "Library/pnpm",
+        "Scratch": ".t3/scratch",
+    }
+    current = {}
+    for name, folder in groups.items():
+        path = Path(HOME) / folder
+        if path.resolve() != path or not path.is_dir():
+            continue
+        try:
+            # Builds can remove files during the walk. Don't replace a good baseline
+            # with a partial count, which would turn the next full count into a spike.
+            current[name] = int(run("du", "-skx", str(path)).split()[0]) * 1024
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            log(f"could not measure {name}, keeping its previous total")
+    return current
+
+
+def storage_growth():
+    state = Path(STATE) / "categories.json"
+    current = measure_storage()
+    old = json.loads(state.read_text()) if state.is_file() else {}
+    growth = sorted(((size - old[name], name) for name, size in current.items() if name in old),
+                    reverse=True)
+    changes = [f"{name} +{size / 1e9:.1f} GB" for size, name in growth if size >= 500_000_000]
+    if not DRY_RUN:
+        pending = state.with_suffix(".tmp")
+        pending.write_text(json.dumps({**old, **current}))
+        pending.replace(state)
+    log("disk use: " + ", ".join(f"{name} {size / 1e9:.1f} GB" for name, size in current.items()))
+    if changes:
+        log("growth: " + ", ".join(changes))
+    return ", ".join(changes[:2]), any(size >= 5_000_000_000 for size, _ in growth)
+
+
+def notify_if_low(free, growth="", rapid=False):
+    low = free < FLOOR_GB
+    if DRY_RUN or not (low or (rapid and free < 2 * FLOOR_GB)):
+        return
+    stamp = os.path.join(STATE, "notified" if low else "growth-notified")
     if os.path.exists(stamp) and time.time() - os.path.getmtime(stamp) < DAY:
         return
+    title = "Disk space is low" if low else "Disk use is growing"
     text = f"{free:.0f} GB free after the automatic cleanup. What is left needs you: ask an agent for a storage review."
+    if PERSONAL:
+        text = f"{free:.0f} GB free after cleanup. " + (growth or "Check storage before starting another build.")
     subprocess.run(
-        ["osascript", "-e", f"display notification {json.dumps(text)} with title \"Disk space is low\""],
+        ["osascript", "-e", f"display notification {json.dumps(text)} with title {json.dumps(title)}"],
         capture_output=True, timeout=30,
     )
     open(stamp, "w").close()
@@ -674,6 +817,7 @@ def main():
     clean_scratch(threads)
     clean_worktrees(threads)
     for step in (
+        lambda: clean_verification(threads) if PERSONAL else None,
         clean_scratch_dependencies,
         clean_xcode_caches,
         clean_test_downloads,
@@ -692,11 +836,18 @@ def main():
     used_kb = int(subprocess.run(["df", "-k", HOME], capture_output=True, text=True).stdout.splitlines()[-1].split()[2])
     log(f"done: {after:.1f} GB free, {after - before:+.1f} GB")
     if not DRY_RUN:
+        # Existing history is in GiB on every machine.
         with open(os.path.join(STATE, "log.tsv"), "a") as history:
             history.write(
-                f"{time.strftime('%F %H:%M')}\tused_gb={used_kb / 2**20:.0f}\tfree_gb={after:.0f}\tfreed_gb={after - before:.1f}\n"
+                f"{time.strftime('%F %H:%M')}\tused_gb={used_kb / 2**20:.0f}\tfree_gb={after * GB / 2**30:.0f}\tfreed_gb={(after - before) * GB / 2**30:.1f}\n"
             )
-    notify_if_low(after)
+    growth, rapid = "", False
+    if PERSONAL:
+        try:
+            growth, rapid = storage_growth()
+        except (OSError, ValueError) as error:
+            log(f"storage measurement skipped: {error}")
+    notify_if_low(after, growth, rapid)
 
 
 if __name__ == "__main__":

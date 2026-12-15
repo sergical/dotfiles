@@ -10,6 +10,12 @@
   </array>
   <key>EnvironmentVariables</key>
   <dict>
+{{- if index . "profile_personal" }}
+    <key>STORAGE_KEEPER_PERSONAL</key>
+    <string>1</string>
+    <key>STORAGE_KEEPER_FLOOR_GB</key>
+    <string>80</string>
+{{- end }}
     <key>PATH</key>
     <string>{{ .chezmoi.homeDir }}/.local/bin:{{ .chezmoi.homeDir }}/Library/pnpm:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
   </dict>
