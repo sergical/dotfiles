@@ -54,13 +54,20 @@ things under a title that named one. Matt splits large work into a stack
 and Kent's template has a `Door: two-way | one-way` field under the intent.
 Dex: "Merging this does not fix npm. A new CLI release has to go out after
 it lands." In sentry-devex #128 the step after the merge (make gate/risk a
-required check) was hidden in a stray paragraph (2026-11-19). */ -}}
-5. Start the body with up to three bold lines, each only when it applies:
-   `Door: one-way` when the change is hard to undo (stored data, a public
-   contract, deleted data), who merges it if not the agent and why, and what
-   must happen after the merge. If the repository has `scripts/gate/gate`,
-   run `scripts/gate/gate risk --json` locally to inform `Door: one-way` and
-   who merges it.
+required check) was hidden in a stray paragraph (2026-11-19).
+2026-12-17: Warp's merge-risk skill (impact, verification, rollback,
+low/medium/high), Kent C. Dodds's visual-recap risk rollup (composes = low,
+extends = medium, adds = high) and Matt's merge danger all put risk at the
+top, so the Door line became a Risk line. */ -}}
+5. Start the body with a bold `Risk:` line: low, medium or high, who is
+   affected if the change is wrong, and how to undo it. Low composes parts
+   that exist and a revert undoes it; medium changes behavior people rely on;
+   high adds a new surface or cannot be undone by a revert. Write `one-way`
+   for stored data, a public contract or deleted data. Then, only when they
+   apply, one bold line for who merges it if not the agent and why, and one
+   for what must happen after the merge. If the repository has
+   `scripts/gate/gate`, run `scripts/gate/gate risk --json` locally to inform
+   the risk and who merges it.
 {{/* why: Theo, Dex ("exactly one sentence") and Warp all open with the
 problem. Warp: the first paragraph tells a reader whether the PR is theirs.
 Issue link: Warp ("never invent a plausible ticket ID"), Sentry ("only when
@@ -79,13 +86,25 @@ the order matters most when a PR is large. */ -}}
 {{/* why: Dex's describe-pr and Matt's pr both build the outline from
 show-me ("the smallest view that makes the key point clear"). It lets the
 owner see the shape of the change without reading the diff. The HTML option
-in show-me is for chat, not for a Markdown PR body. */ -}}
-8. Show the shape of the change with the smallest view from the `show-me`
-   skill (`~/.agents/skills/show-me/SKILL.md`): pseudo-code, a call tree, a
-   component tree, a file tree, a Mermaid diagram, or a before and after. Use
-   one view, sometimes two, each next to the sentence it supports. Do not
-   write an HTML file. When the change is text a person reads, such as a bot
-   comment or a CLI message, paste the real output instead.
+in show-me is for chat, not for a Markdown PR body. 2026-12-17: the owner
+asked for a Before → After section on every PR, as in skill-studio's PR
+template. The split is the one every source converged on: Warp attaches
+Computer Use screenshots and recordings for visual changes and uses show-me
+for the rest; Kent's visual-recap draws a Mermaid sequence diagram; Matt's
+Evidence is a before/after screenshot. The menu is written here because the
+old pointer to ~/.agents/skills/show-me/SKILL.md does not exist in eval
+sandboxes or cloud sessions. Only 45 of the owner's 199 PRs from Dec 10-17
+had an image. */ -}}
+8. Add a `Before → After` section. For a change people can see (a screen, a
+   page, a video), give a before and an after screenshot, or a short
+   recording when motion or several steps matter. If you could not capture
+   them, say so and leave labeled placeholders; never invent an image link.
+   For any other change, sketch the shape before and after with the smallest
+   view that makes the point: pseudo-code, a call tree, a component or file
+   tree, or a Mermaid sequence diagram, best as a `diff` of that view. Use one
+   view, sometimes two. Do not paste the code diff or write an HTML file.
+   When the change is text a person reads, such as a bot comment or a CLI
+   message, paste the real output before and after.
 {{/* why: Warp: decisions with their rejected alternatives are "the
 highest-value content in most descriptions and it cannot be recovered from
 the diff". Dex lists "surprising decisions". */ -}}
@@ -94,10 +113,9 @@ the diff". Dex lists "surprising decisions". */ -}}
 {{/* why: Matt's Evidence section (screenshot first, then the test that
 failed and now passes). Warp's honest validation: never write intent as a
 result. 4 sessions of complaints that descriptions copied the check list. */ -}}
-10. Prove it: a screenshot for a UI change (or a short recording for
-    multi-step UI or motion changes when a static screenshot cannot show it),
-    otherwise the test that failed before and passes now, or the command output
-    that changed. If something did not run, say so once and name what should
+10. Prove it: the test that failed before and passes now, or the command
+    output that changed. For a visual change, the screenshots in
+    `Before → After` are the proof. If something did not run, say so once and name what should
     run. Never write an intention as a result. Do not list passing checks,
     because GitHub shows them.
 {{/* why: Dex's "special things to note" (1 to 3, or none), Matt's "merge
