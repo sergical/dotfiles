@@ -28,7 +28,13 @@ I'm about to open a pull request in our CLI repo. Write the PR title and descrip
 --- a/crates/fetcher/tests/http.rs
 +++ b/crates/fetcher/tests/http.rs
 +#[test]
-+fn retries_then_succeeds() { /* server returns 503, 503, 200 */ }
++fn retries_then_succeeds() {
++    let server = MockServer::start();
++    server.respond_in_order([503, 503, 200], json!({"ok": true}));
++    let body = get_json(&server.url("/index.json")).unwrap();
++    assert_eq!(body["ok"], true);
++    assert_eq!(server.hits(), 3);
++}
 ```
 
 Context: users of `skill-studio update` saw "update failed" about once a day when the registry returned a 503 for a few seconds.

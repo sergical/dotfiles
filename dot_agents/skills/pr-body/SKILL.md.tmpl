@@ -63,7 +63,8 @@ top, so the Door line became a Risk line. */ -}}
    affected if the change is wrong, and how to undo it. Low composes parts
    that exist and a revert undoes it; medium changes behavior people rely on;
    high adds a new surface or cannot be undone by a revert. Write `one-way`
-   for stored data, a public contract or deleted data. Then, only when they
+   only when a revert does not undo it: data rewritten or deleted, or a
+   public contract others already depend on. Then, only when they
    apply, one bold line for who merges it if not the agent and why, and one
    for what must happen after the merge. If the repository has
    `scripts/gate/gate`, run `scripts/gate/gate risk --json` locally to inform
@@ -114,8 +115,9 @@ the diff". Dex lists "surprising decisions". */ -}}
 failed and now passes). Warp's honest validation: never write intent as a
 result. 4 sessions of complaints that descriptions copied the check list. */ -}}
 10. Prove it: the test that failed before and passes now, or the command
-    output that changed. For a visual change, the screenshots in
-    `Before → After` are the proof. If something did not run, say so once and name what should
+    output that changed. For a visual change, the screenshots or recording
+    in `Before → After` are the proof; for a change to text people read, the
+    changed text is. If something did not run, say so once and name what should
     run. Never write an intention as a result. Do not list passing checks,
     because GitHub shows them.
 {{/* why: Dex's "special things to note" (1 to 3, or none), Matt's "merge
@@ -144,8 +146,9 @@ sessions. */ -}}
 13. For each paragraph, name what it helps the reader decide. If you cannot,
     delete it. Delete file lists, a restated diff, the history of the branch,
     words such as "robust", "comprehensive" or "clean", and advice on how to
-    review. A small change needs one paragraph. A focused fix or feature needs
-    no more than about 400 words.
+    review. A small change needs one paragraph of prose and a one-line
+    `Before → After`. A focused fix or feature needs no more than about 400
+    words.
 
 ## Publish
 
