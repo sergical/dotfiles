@@ -8,11 +8,40 @@
 # unless it is told a number. The job-limits block gives each job about a third
 # of the cores. To use more for one command, set the variable on that command:
 # VITEST_MAX_WORKERS=14 pnpm test
-awk '
-/^# >>> (machine job limits|telemetry opt-out) >>>$/ { skip = 1; next }
-/^# <<< (machine job limits|telemetry opt-out) <<<$/ { skip = 0; next }
-!skip { print }
+set -eu
+
+# Keep the hand-installed block verbatim so we can move it inside the markers.
+# Cargo may already precede mbx on an inherited PATH.
+mbx_block=$(cat <<'EOF'
+# Use the local mbx Cargo shim when installed.
+if [[ -x "$HOME/Library/Application Support/mbx/bin/cargo" ]]; then
+  path=("${(@)path:#$HOME/Library/Application Support/mbx/bin}")
+  export PATH="$HOME/Library/Application Support/mbx/bin:$PATH"
+fi
+EOF
+)
+MBX_BLOCK="$mbx_block" awk '
+BEGIN { mbx = ENVIRON["MBX_BLOCK"] ORS }
+/^# >>> (mbx Cargo shim|machine job limits|telemetry opt-out) >>>$/ { skip = 1; next }
+/^# <<< (mbx Cargo shim|machine job limits|telemetry opt-out) <<<$/ { skip = 0; next }
+!skip {
+  pending = pending $0 ORS
+  if (pending == mbx) {
+    pending = ""
+  } else if (index(mbx, pending) != 1) {
+    printf "%s", pending
+    pending = ""
+  }
+}
+END { printf "%s", pending }
 '
+# Append after the local file has sourced ~/.cargo/env.
+cat <<EOF
+# >>> mbx Cargo shim >>>
+# Managed by chezmoi (modify_dot_zshenv). Edit the source, not this block.
+$mbx_block
+# <<< mbx Cargo shim <<<
+EOF
 cat <<'EOF'
 # >>> machine job limits >>>
 # Managed by chezmoi (modify_dot_zshenv). Edit the source, not this block.

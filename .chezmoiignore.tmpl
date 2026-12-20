@@ -65,7 +65,6 @@ Library/LaunchAgents/local.t3-fork-sync.plist
 {{- end }}
 
 {{- if ne .chezmoi.os "darwin" }}
-.local/bin/cargo-build-gc
 .local/bin/storage-keeper
 Library/LaunchAgents
 Library/LaunchAgents/**
