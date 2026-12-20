@@ -156,6 +156,7 @@ jobs:
           test -z "$status_output"
           zsh -n "$HOME/.zshrc"
           test "$(EXECUTOR_HOST=http://localhost:4789 zsh -c 'printenv EXECUTOR_HOST')" = "https://executor.example.invalid"
+          test "$(env -u EXECUTOR_HOST zsh -c 'printenv EXECUTOR_HOST')" = "https://executor.example.invalid"
           jq empty "$HOME/.claude/settings.json"
           jq empty "$HOME/.config/opencode/opencode.json"
           jq -e '.mcpServers.executor.url == "https://executor.example.invalid/mcp"' "$HOME/.agents/mcp.json"
