@@ -8,22 +8,17 @@
     "subagent_depth": 1
   },
   "mcp": {
-    "polylane": {
-      "type": "remote",
-      "url": "https://mcp.polylane.com/mcp",
-      "headers": {
-        "x-api-key": "{{ $q := joinPath .chezmoi.homeDir `.executor/server-control/polylane-auth.json` }}{{ if stat $q }}{{ (include $q | fromJson).token }}{{ end }}"
-      }
-    }
-{{- with dig "executor_url" "" . }},
+{{- $sep := "" }}
+{{- with dig "executor_url" "" . }}
     "executor": {
       "enabled": true,
       "type": "remote",
       "url": {{ . | quote }}
     }
+{{- $sep = "," }}
 {{- end }}
 {{- $uvx := lookPath "uvx" }}
-{{- if and $uvx (stat "/Applications/Blender.app") }},
+{{- if and $uvx (stat "/Applications/Blender.app") }}{{ $sep }}
     "blender": {
       "enabled": true,
       "type": "local",
@@ -34,9 +29,10 @@
         "blender-mcp"
       ]
     }
+{{- $sep = "," }}
 {{- end }}
 {{- $resolve := "/Applications/DaVinci Resolve/DaVinci Resolve.app/Contents/Applications/ResolveMCP" }}
-{{- if stat $resolve }},
+{{- if stat $resolve }}{{ $sep }}
     "davinci-resolve": {
       "enabled": true,
       "type": "local",
