@@ -155,6 +155,7 @@ jobs:
             --source "$GITHUB_WORKSPACE" --destination "$HOME" status)
           test -z "$status_output"
           zsh -n "$HOME/.zshrc"
+          test "$(env -u EXECUTOR_HOST zsh -c 'print -r -- $EXECUTOR_HOST')" = "https://executor.example.invalid"
           jq empty "$HOME/.claude/settings.json"
           jq empty "$HOME/.config/opencode/opencode.json"
           jq -e '.mcpServers.executor.url == "https://executor.example.invalid/mcp"' "$HOME/.agents/mcp.json"

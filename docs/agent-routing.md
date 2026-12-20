@@ -22,7 +22,7 @@ outside the repository.
 | `~/.agents/skills/test-audit/` | `dot_agents/skills/test-audit/` | User-invoked audit that deletes junk tests and adds missing ones |
 | `~/.agents/hooks/machine-load-gate.py` | `dot_agents/hooks/executable_machine-load-gate.py` | Check before each shell command: heavy jobs (tests, builds, type checks) wait until fewer than a set number run on the machine. Wired into Claude (`settings.json`), Codex (`hooks.json`, after the user trusts it) and Cursor (`~/.cursor/hooks.json`). OpenCode and Pi have no working adapter yet; they get only the worker limit below |
 | `~/.cursor/hooks.json` | `private_dot_cursor/hooks.json` | Calls the check above before each Cursor shell command |
-| `~/.zshenv` (one block) | `modify_dot_zshenv` | Worker limit for each test run and build, about a third of the cores |
+| `~/.zshenv` (one block) | `modify_dot_zshenv.tmpl` | Worker limit for each test run and build, about a third of the cores |
 | `~/.cursor/rules/shared-agent-guidance.mdc` | `private_dot_cursor/rules/shared-agent-guidance.mdc.tmpl` | Always-applied rule rendered from the common template |
 | `~/.gemini/AGENTS.md` | `dot_gemini/symlink_AGENTS.md` | Antigravity global context symlink to `~/.agents/AGENTS.md` |
 | `~/.gemini/config/skills` | `dot_gemini/config/symlink_skills` | Antigravity global skills symlink to `~/.agents/skills` |

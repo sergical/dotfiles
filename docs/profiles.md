@@ -29,8 +29,9 @@ with less than 160 GB free. Each alert appears at most once a day. These
 thresholds never trigger extra deletions.
 
 Initialization also asks for `executor_url`, the hosted Executor MCP address.
-When set, it configures Executor for Antigravity, OpenCode and Pi. The private
-address stays in the machine-local config and out of this repository.
+When set, it configures Executor for Antigravity, OpenCode and Pi, and pins the
+`executor` command to that server through `EXECUTOR_HOST` in `~/.zshenv`. The
+private address stays in the machine-local config and out of this repository.
 
 OpenCode also gets local stdio entries for the DaVinci Resolve MCP and the
 Blender Lab MCP bridge, each only where that app is installed. They run on the
