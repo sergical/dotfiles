@@ -22,8 +22,8 @@ EOF
 )
 MBX_BLOCK="$mbx_block" awk '
 BEGIN { mbx = ENVIRON["MBX_BLOCK"] ORS }
-/^# >>> (mbx Cargo shim|machine job limits|telemetry opt-out) >>>$/ { skip = 1; next }
-/^# <<< (mbx Cargo shim|machine job limits|telemetry opt-out) <<<$/ { skip = 0; next }
+/^# >>> (mbx Cargo shim|machine job limits|telemetry opt-out|executor host) >>>$/ { skip = 1; next }
+/^# <<< (mbx Cargo shim|machine job limits|telemetry opt-out|executor host) <<<$/ { skip = 0; next }
 !skip {
   pending = pending $0 ORS
   if (pending == mbx) {
@@ -38,13 +38,13 @@ END { printf "%s", pending }
 # Append after the local file has sourced ~/.cargo/env.
 cat <<EOF
 # >>> mbx Cargo shim >>>
-# Managed by chezmoi (modify_dot_zshenv). Edit the source, not this block.
+# Managed by chezmoi (modify_dot_zshenv.tmpl). Edit the source, not this block.
 $mbx_block
 # <<< mbx Cargo shim <<<
 EOF
 cat <<'EOF'
 # >>> machine job limits >>>
-# Managed by chezmoi (modify_dot_zshenv). Edit the source, not this block.
+# Managed by chezmoi (modify_dot_zshenv.tmpl). Edit the source, not this block.
 if [[ -z $MACHINE_JOB_WORKERS ]]; then
   MACHINE_JOB_WORKERS=$(( $(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null || echo 6) / 3 ))
   (( MACHINE_JOB_WORKERS < 2 )) && MACHINE_JOB_WORKERS=2
@@ -60,8 +60,17 @@ export VITEST_MAX_WORKERS VITEST_MAX_THREADS VITEST_MAX_FORKS VITEST_MIN_THREADS
 export CARGO_BUILD_JOBS GOMAXPROCS RAYON_NUM_THREADS
 # <<< machine job limits <<<
 # >>> telemetry opt-out >>>
-# Managed by chezmoi (modify_dot_zshenv). Edit the source, not this block.
+# Managed by chezmoi (modify_dot_zshenv.tmpl). Edit the source, not this block.
 : ${T3CODE_TELEMETRY_ENABLED:=false}
 export T3CODE_TELEMETRY_ENABLED
 # <<< telemetry opt-out <<<
 EOF
+{{- with dig "executor_url" "" . }}
+cat <<'EOF'
+# >>> executor host >>>
+# Managed by chezmoi (modify_dot_zshenv.tmpl). Edit the source, not this block.
+# Without this, a signed-out executor command starts an empty local server.
+export EXECUTOR_HOST={{ . | trimSuffix "/mcp" }}
+# <<< executor host <<<
+EOF
+{{- end }}
