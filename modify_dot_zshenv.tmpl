@@ -70,8 +70,7 @@ cat <<'EOF'
 # >>> executor host >>>
 # Managed by chezmoi (modify_dot_zshenv.tmpl). Edit the source, not this block.
 # Without this, a signed-out executor command starts an empty local server.
-: ${EXECUTOR_HOST:={{ . | trimSuffix "/mcp" }}}
-export EXECUTOR_HOST
+export EXECUTOR_HOST={{ . | trimSuffix "/mcp" }}
 # <<< executor host <<<
 EOF
 {{- end }}
