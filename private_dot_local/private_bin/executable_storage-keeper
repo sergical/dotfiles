@@ -39,8 +39,8 @@ Agents leave these things behind, and no tool removes them:
 
 This script removes those, and only those. Each one is rebuilt or downloaded
 again when needed. It never removes a worktree, source files, git data, or
-anything in Movies, Documents, Downloads or iCloud. Cargo build folders have
-their own tool, cargo-build-gc.
+anything in Movies, Documents, Downloads or iCloud. mbx manages the Rust
+build cache.
 
 It logs free space on each run. When free space is under the floor after the
 cleanup, it shows a notification, because what is left needs a person.
@@ -751,7 +751,6 @@ def measure_storage():
         "Xcode builds": "Library/Developer/Xcode/DerivedData",
         "Worktrees": ".t3/worktrees",
         "Test archives": "src/readily-worktree-archive",
-        "Rust builds": ".cargo/build",
         "Package store": "Library/pnpm",
         "Scratch": ".t3/scratch",
     }
