@@ -382,7 +382,7 @@ def clean_mbx_caches():
             continue
         # A missing Rust subproject in a live worktree is not a removed checkout.
         worktree = worktrees.joinpath(*relative.parts[:2])
-        if worktree.resolve() != worktree:
+        if worktree.resolve() != worktree or (worktree.parent / ".git").exists():
             continue
         try:
             worktree.lstat()

@@ -60,12 +60,14 @@ class StorageKeeperTest(unittest.TestCase):
     def test_mbx_cleans_old_incremental_state_only_for_removed_worktrees(self):
         worktrees = Path(self.keeper["T3_WORKTREES"]) / "example"
         (worktrees / "live").mkdir(parents=True)
+        (worktrees.parent / "direct/.git").mkdir(parents=True)
         cache = self.home / "cache"
         old = time.time() - 2 * 86400
         for name, workspace in (
             ("gone", worktrees / "gone"),
             ("recent", worktrees / "recent"),
             ("live", worktrees / "live/native"),
+            ("direct", worktrees.parent / "direct/native"),
             ("other", self.home / "src/other"),
         ):
             marker = cache / "incremental" / name / "checkout.json"
