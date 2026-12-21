@@ -36,6 +36,8 @@ Agents leave these things behind, and no tool removes them:
    Readily's shutdown test simulator. Personal Macs compare audio after 12 hours.
 9. On personal Macs, verification builds from finished work and superseded
    successful test runs. Keep failures and the most recent success per test.
+10. Rust incremental builds left behind when a T3 worktree disappears.
+    Ask mbx to clean those workspaces once their cache records are a day old.
 
 This script removes those, and only those. Each one is rebuilt or downloaded
 again when needed. It never removes a worktree, source files, git data, or
@@ -351,6 +353,44 @@ def clean_xcode_caches():
                 continue
             count += 1
     log(f"Xcode cache folders: {count} {'listed' if DRY_RUN else 'removed'}")
+
+
+def clean_mbx_caches():
+    worktrees = Path(T3_WORKTREES)
+    if not shutil.which("mbx") or not worktrees.is_dir() or worktrees.resolve() != worktrees:
+        return
+    # Incremental state can outlive both the worktree and its managed target.
+    store = Path(run("mbx", "cache", "dir").strip())
+    if not store.is_absolute() or store.name != "actions":
+        return
+    cutoff = time.time() - DAY
+    for marker in (store.parent / "incremental").glob("*/checkout.json"):
+        try:
+            if marker.resolve() != marker or marker.stat().st_mtime > cutoff:
+                continue
+            record = json.loads(marker.read_text())
+        except (OSError, ValueError):
+            continue
+        if not isinstance(record, dict) or record.get("version") != 1:
+            continue
+        path = record.get("workspace_root")
+        if not isinstance(path, str) or not path.startswith(T3_WORKTREES + os.sep):
+            continue
+        workspace = Path(path)
+        relative = workspace.relative_to(worktrees)
+        if len(relative.parts) < 2 or ".." in relative.parts:
+            continue
+        # A missing Rust subproject in a live worktree is not a removed checkout.
+        worktree = worktrees.joinpath(*relative.parts[:2])
+        if worktree.resolve() != worktree or (worktree.parent / ".git").exists():
+            continue
+        try:
+            worktree.lstat()
+        except FileNotFoundError:
+            if DRY_RUN:
+                log(f"mbx: would clean {relative}")
+            else:
+                log(run("mbx", "clean", "--under", str(workspace)).strip())
 
 
 def test_simulator_off(device):
@@ -819,6 +859,7 @@ def main():
         lambda: clean_verification(threads) if PERSONAL else None,
         clean_scratch_dependencies,
         clean_xcode_caches,
+        clean_mbx_caches,
         clean_test_downloads,
         lambda: close_rex_sessions(threads),
         shut_down_simulators,
