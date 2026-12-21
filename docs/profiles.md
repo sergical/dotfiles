@@ -13,6 +13,11 @@ Initialization stores profile choices in the machine-local Chezmoi config.
 
 Storage Keeper waits a day before cleaning up Xcode builds, indexes and downloaded
 package artifacts for removed agent workspaces. It leaves source checkouts alone.
+If mbx is installed, Storage Keeper also checks its incremental Rust cache every
+six hours. When a cache record is at least a day old and the entire T3 worktree
+is gone, it asks mbx to clean that workspace. A missing subproject in an existing
+worktree does not qualify. mbx manages its shared cache and protects active builds.
+
 In the shutdown simulator named `Readily tests`, it compares temporary audio
 and downloaded files by content after 12 hours on personal Macs and a day
 elsewhere. It keeps one MP3 per recording and leaves other simulators alone.

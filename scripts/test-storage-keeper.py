@@ -57,6 +57,35 @@ class StorageKeeperTest(unittest.TestCase):
             for path in ("Logs/log", "SourcePackages/checkouts/source", "SourcePackages/repositories/git"):
                 self.assertEqual((folder / path).read_text(), "data")
 
+    def test_mbx_cleans_old_incremental_state_only_for_removed_worktrees(self):
+        worktrees = Path(self.keeper["T3_WORKTREES"]) / "example"
+        (worktrees / "live").mkdir(parents=True)
+        cache = self.home / "cache"
+        old = time.time() - 2 * 86400
+        for name, workspace in (
+            ("gone", worktrees / "gone"),
+            ("recent", worktrees / "recent"),
+            ("live", worktrees / "live/native"),
+            ("other", self.home / "src/other"),
+        ):
+            marker = cache / "incremental" / name / "checkout.json"
+            marker.parent.mkdir(parents=True)
+            marker.write_text(json.dumps({"version": 1, "workspace_root": str(workspace)}))
+            if name != "recent":
+                os.utime(marker, (old, old))
+
+        mbx = self.home / "mbx"
+        mbx.write_text('#!/bin/sh\nif [ "$*" = "cache dir" ]; then echo "$HOME/cache/actions"; '
+                       'else echo "$*" >> "$HOME/calls"; fi\n')
+        mbx.chmod(0o755)
+        clean = self.keeper["clean_mbx_caches"]
+        with patch.dict(os.environ, PATH=str(self.home)):
+            with patch.dict(clean.__globals__, DRY_RUN=True):
+                clean()
+            self.assertFalse((self.home / "calls").exists())
+            clean()
+        self.assertEqual((self.home / "calls").read_text().splitlines(), [f"clean --under {worktrees / 'gone'}"])
+
     def test_only_old_duplicates_in_the_shutdown_test_app_are_removed(self):
         devices = self.home / "Library/Developer/CoreSimulator/Devices"
         bundle = "com.sergical.readily"
