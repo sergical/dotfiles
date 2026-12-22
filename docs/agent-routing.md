@@ -86,9 +86,7 @@ agent/model/effort, a persisted child transcript, passing acceptance checks,
 and a separate final review.
 
 Commit and push only after the source checks, target diff, and canaries pass.
-On another machine, use `chezmoi update`, then run
-`scripts/install-public-skills.sh` explicitly to reconcile externally pinned
-skills.
+Other machines install the change when T3 Code pulls `main` there.
 
 ## Shared Instruction Budget
 

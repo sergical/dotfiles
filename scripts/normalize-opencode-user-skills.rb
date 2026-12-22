@@ -15,6 +15,9 @@ EXTERNAL_USER_INVOKED_SKILLS = %w[
 
 require "yaml"
 
+# Background services start without LANG, and Ruby then reads files as ASCII.
+Encoding.default_external = Encoding::UTF_8
+
 DISABLE_MODEL_INVOCATION = "disable-model-invocation: true"
 
 check_only = ARGV.delete("--check")

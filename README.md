@@ -27,13 +27,15 @@ take ownership of or rewrite that external checkout.
 
 ## Update
 
-`chezmoi update` is configured as a fast-forward-only pull followed by apply.
-It fails instead of rebasing or autostashing divergent local source changes.
+Every pull of `main` installs what it brought in, through the
+`.githooks/post-merge` hook. The hook also runs the public skill installer when
+the skill list changed. It keeps a file that was edited on this machine and
+shows a notification that names it.
 
-```sh
-chezmoi update
-"$(chezmoi source-path)/scripts/install-public-skills.sh"
-```
+T3 Code pulls `main` by itself. On each machine, add this repository as a
+project and turn on its **Automatically pull** setting. To update by hand, run
+`chezmoi update`. It pulls fast-forward only, so it fails instead of rebasing or
+autostashing divergent local source changes.
 
 Public external skills are commit-pinned in `~/.agents/agents.toml`, which holds
 11 declarations that currently resolve to 103 installed skills. Chezmoi also

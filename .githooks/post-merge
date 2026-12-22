@@ -1,0 +1,37 @@
+#!/bin/sh
+# Installs what a pull of main brought in. T3 Code pulls main by itself on each
+# machine, so a merged change reaches every machine without a separate step.
+set -u
+
+# Chezmoi and the skill installer run git in other directories.
+unset $(git rev-parse --local-env-vars)
+
+# Other worktrees and branches share this hook, but only main is installed.
+[ "$(git rev-parse --show-toplevel)" = "$(chezmoi source-path)" ] || exit 0
+[ "$(git branch --show-current)" = main ] || exit 0
+
+report() {
+  echo "Dotfiles: $1" >&2
+  if command -v osascript >/dev/null 2>&1; then
+    osascript -e 'on run argv' \
+      -e 'display notification (item 1 of argv) with title "Dotfiles"' \
+      -e 'end run' "$1" >/dev/null 2>&1 || true
+  fi
+}
+
+if [ -n "$(git status --porcelain)" ]; then
+  report "Pulled, but not installed: the source has uncommitted edits."
+  exit 0
+fi
+
+# Without --force, a file that was edited on this machine stays as it is.
+if ! chezmoi apply --error-on-conflict --keep-going </dev/null; then
+  files=$(chezmoi status | cut -c4- | paste -sd ' ' -)
+  report "Not updated: ${files:-see chezmoi apply}. Run chezmoi diff."
+fi
+
+if ! git diff --quiet ORIG_HEAD HEAD -- dot_agents/agents.toml \
+  scripts/install-public-skills.sh scripts/normalize-opencode-user-skills.rb; then
+  scripts/install-public-skills.sh </dev/null ||
+    report "Skill install failed. Run scripts/install-public-skills.sh."
+fi

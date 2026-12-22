@@ -28,7 +28,7 @@ while IFS= read -r source_path; do
   case "$source_path" in
     .chezmoi.toml.tmpl|.chezmoiexternal.toml|.chezmoiignore.tmpl|.gitignore|AGENTS.md|CLAUDE.md|LICENSE|README.md|SECURITY.md|package.json|package-lock.json) ;;
     .chezmoitemplates/shared-agent-guidance.md) ;;
-    .github/workflows/validate.yml|.githooks/pre-commit|.githooks/prepare-commit-msg) ;;
+    .github/workflows/validate.yml|.githooks/pre-commit|.githooks/prepare-commit-msg|.githooks/post-merge) ;;
     run_onchange_after_set-git-hooks.sh.tmpl) ;;
     docs/agent-routing.md|docs/architecture.md|docs/context-loading.md|docs/profiles.md|docs/security.md|docs/skills.md) ;;
     scripts/capture.sh|scripts/check-agent-routing.sh|scripts/check-source.sh|scripts/status.sh|scripts/install-public-skills.sh|scripts/normalize-opencode-user-skills.rb|scripts/test-t3-fork-install-pending.sh) ;;
