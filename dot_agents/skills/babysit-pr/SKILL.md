@@ -17,7 +17,7 @@ Never write your own watcher, polling loop, or `sleep` loop. Use `watch_pull_req
 
 ## Reviews
 
-Act on checks from the latest push, on new comments, and on any older thread or hold that is still open. Verify every bot finding against the source code before changing code.
+Act only on checks and comments newer than the latest push. Verify every bot finding against the source code before changing code.
 
 - Fix real bugs in the intended case and CI failures with the smallest change, re-checking before you push.
 - Reply with a written reason when declining false positives or nits, and resolve the thread.
@@ -34,4 +34,4 @@ git fetch origin && gh pr view <pr> --json mergeStateStatus,baseRefName,headRefO
 
 If the branch is `DIRTY` or `BEHIND` on files touched by base commits that affect this PR, rebase onto the latest default branch, re-run covering checks, push (`--force-with-lease`), and wait for green CI again.
 
-Merge your own PR when the project's rules and the shared rules allow it: required checks and review pass, teammates have approved where they normally do, and nobody said hold. While checks or review fixes remain, keep watching even on hold. If only a teammate's approval remains and merging is allowed once it arrives, keep watching with `until: "merged"`. When the user must act or a held PR is ready for handoff, call `unwatch_pull_request`, say what it waits for, and hand back cleanly.
+Merge when the shared rules or the user allow it, unless the user or the project said to hold. Otherwise report the PR ready, call `unwatch_pull_request`, and hand back cleanly.

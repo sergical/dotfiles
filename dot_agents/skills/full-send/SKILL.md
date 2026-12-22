@@ -23,7 +23,7 @@ This grant does **not** authorize unasked-for production writes outside the repo
 4. **Open or update the PR.** Rebase onto the latest default branch first if needed, open the PR using the `pr-body` skill, and link it to the T3 Code thread (`link_pull_request`).
 5. **Check local merge risk before enabling auto-merge.** If the repository has `scripts/gate/gate`, run `scripts/gate/gate risk --json` against the base branch. If `tier` is `stop` (or the diff introduces any unasked-for one-way door: destructive database migration, secrets/billing/deploy configuration change, public release, or deleting user data) and the user did **not** explicitly ask for that specific change in this thread, switch to `full-stop` instead of merging.
 6. **Babysit CI and bots.** Follow the `babysit-pr` skill (`watch_pull_request`). Fix real CI failures and valid bot findings, re-proving before each push.
-7. **Merge.** Once all required checks are green, review threads are resolved, the branch is mergeable (`CLEAN`, and rebased if `BEHIND` on overlapping trunk changes), and teammates have approved where they normally do, merge through branch protection using the repo's normal merge method. Never use `--admin` or another bypass.
+7. **Merge.** Once all required checks are green, review threads are resolved, the branch is mergeable (`CLEAN`, and rebased if `BEHIND` on overlapping trunk changes), merge through branch protection using the repo's normal merge method. Never use `--admin` or bypasses without the user's explicit go-ahead in chat.
 8. **Report.** Summarize the PR link, merge commit, direct proof observed, and any decisions made for the user.
 
 ## Stopping or asking

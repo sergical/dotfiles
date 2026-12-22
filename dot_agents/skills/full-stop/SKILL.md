@@ -13,8 +13,7 @@ Follow `full-send` for testing permission, proof standards, `diff-review`, `pr-b
 
 - Never run `gh pr merge`, never enable `gh pr merge --auto`, never enter a merge queue, and never bypass branch protection.
 - If auto-merge is already enabled on the PR, disable it (`gh pr merge --disable-auto <pr>`) before pushing and confirm again before handoff.
-- If a push would deploy to production, stop before it and hand over the commit.
-- Otherwise you may commit, push, rebase, fix conflicts, and force-push only the PR's own branch (`--force-with-lease`).
+- You may commit, push, rebase, fix conflicts, and force-push only the PR's own branch (`--force-with-lease`).
 
 ## Stop at the gate
 
