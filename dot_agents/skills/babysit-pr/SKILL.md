@@ -34,4 +34,4 @@ git fetch origin && gh pr view <pr> --json mergeStateStatus,baseRefName,headRefO
 
 If the branch is `DIRTY` or `BEHIND` on files touched by base commits that affect this PR, rebase onto the latest default branch, re-run covering checks, push (`--force-with-lease`), and wait for green CI again.
 
-Merge only when authorized (`full-send` or explicit user request in the thread). Otherwise report the PR ready, call `unwatch_pull_request`, and hand back cleanly.
+Merge when the shared rules or the user allow it, unless the user or the project said to hold. Otherwise report the PR ready, call `unwatch_pull_request`, and hand back cleanly.

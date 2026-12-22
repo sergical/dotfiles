@@ -5,7 +5,7 @@ description: "Trigger when the user explicitly says 'full send' (or asks for han
 
 # Full Send
 
-If the user triggered this, they are not watching this thread and want the work driven end-to-end autonomously to a merged PR. If the user did not request "full send" (or AFK end-to-end delivery), do not assume permission to auto-merge.
+If the user triggered this, they are not watching this thread and want the work driven end-to-end autonomously to a merged PR. Without "full send", the grants below do not apply, and the shared rules decide whether you merge.
 
 Under "full send", the user grants permission to:
 

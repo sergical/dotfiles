@@ -43,6 +43,11 @@ Theo both name false "done" as the most common failure of every model. */ -}}
 {{/* why: 5 sessions, for example "why did you stop watching them?". */ -}}
 - Finish the task. Do not stop to report progress or to wait for something
   you can check yourself.
+{{/* why: in 30 days to 2026-12-20 the user sent 113 short messages about
+merging or shipping, most of them a go-ahead. Trial until 2027-01-04: drop
+this if that count barely changes, or after a bad merge that mattered. */ -}}
+- In my repos and my team's, merge your own PR once it has been reviewed and
+  its checks pass, without asking me. Never bypass a required approval.
 {{/* why: the agent used Helium, which is not signed in, for sites that
 need the user's login (uncommitted edit in the chezmoi source, 2026-11-20). */ -}}
 - For a site that needs my login, use my default browser, in the window or
