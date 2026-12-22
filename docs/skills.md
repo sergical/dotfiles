@@ -34,8 +34,7 @@ frontmatter `name` differ.
 ## Naming Policy
 
 Use a source prefix for a new skill when the source owns the ID and the prefix
-improves discovery. Existing `emil-*`, `uish-*`, and `cmux-*` families follow
-this pattern.
+improves discovery. Existing `emil-*` and `cmux-*` families follow this pattern.
 
 Preserve a third-party canonical ID when an installer owns the directory. Add a
 prefix only after the installer and every consuming harness support aliases, or
