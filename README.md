@@ -20,6 +20,8 @@ brew bundle install --no-upgrade --file=~/.Brewfile
 "$(chezmoi source-path)/scripts/install-public-skills.sh"
 ```
 
+Skip the last command on a machine without the AI profile.
+
 Initialization asks for Git identity and whether to enable AI, editor, and AWS
 profiles. AWS account and SSO values are written only to the machine-local
 Chezmoi config and rendered into `~/.aws/config`; they never enter this repo.

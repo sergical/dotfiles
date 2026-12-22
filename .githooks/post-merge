@@ -34,8 +34,8 @@ fi
 # again on the next pull.
 [ "$(chezmoi execute-template '{{ .profile_ai }}')" = true ] || exit 0
 installed=$(git rev-parse --git-path public-skills-installed)
-wanted=$(git rev-parse HEAD:dot_agents/agents.toml \
-  HEAD:scripts/install-public-skills.sh HEAD:scripts/normalize-opencode-user-skills.rb)
+wanted=$(git hash-object "$HOME/.agents/agents.toml" \
+  scripts/install-public-skills.sh scripts/normalize-opencode-user-skills.rb)
 if [ "$(cat "$installed" 2>/dev/null)" != "$wanted" ]; then
   if scripts/install-public-skills.sh </dev/null; then
     echo "$wanted" >"$installed"
