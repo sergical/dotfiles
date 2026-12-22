@@ -1,15 +1,20 @@
 ---
 name: video-context
-description: Get the transcript, title, timestamps and key frames of a video with the `summarize` CLI. Use whenever a task needs to know what a video says or shows, such as a YouTube, Loom, X or Vimeo link or a local media file, even when the user only says "watch this", "what do they say about", "summarize this talk" or pastes a video URL. Also use to list the videos of a channel or playlist.
+description: Use for pasted video links (YouTube, Loom, X, Vimeo), local media files, “watch this”, video summaries, questions about what was said, channels and playlists. Get transcripts, timestamps and key frames with `summarize`. For motion, performance or sound, prefer an available video analysis tool.
 ---
 
 # Video Context
 
-`summarize` (Homebrew) already solves video context: captions first, then
-yt-dlp, then local whisper.cpp when a video has no captions. It caches each
-result in `~/.summarize/`, so a second read costs no network. One command gives
-the whole transcript. Do not find a method again: past sessions lost many calls
-to approaches that this tool already replaces (see "Do not").
+For “watch this”, choose the method by what the user wants to know. For timing,
+performance or how sound fits the action, use a video tool that can deliver
+picture and audio together to the current model. Respect local-only requests.
+Even a tool that takes a file path may upload the file. Check which media
+actually arrived. If limited to a transcript or stills, say what they establish
+and leave sound and sync unverified.
+
+For the words, `summarize` (Homebrew) tries captions first, then yt-dlp and
+local whisper.cpp. It caches results in `~/.summarize/`. Start there before
+looking for another way to get the transcript.
 
 You are the summarizer. Use `--extract` so that `summarize` prints the source
 text and does not call a model, which needs an API key. Read the text, then
