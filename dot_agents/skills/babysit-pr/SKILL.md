@@ -34,4 +34,4 @@ git fetch origin && gh pr view <pr> --json mergeStateStatus,baseRefName,headRefO
 
 If the branch is `DIRTY` or `BEHIND` on files touched by base commits that affect this PR, rebase onto the latest default branch, re-run covering checks, push (`--force-with-lease`), and wait for green CI again.
 
-Merge your own PR when the project's rules and the shared rules allow it: required checks and review pass, teammates have approved where they normally do, and nobody said hold. While it waits only for checks or a teammate's approval, keep watching with `until: "merged"`. When it waits for the user or is on hold, call `unwatch_pull_request`, say what it waits for, and hand back cleanly.
+Merge your own PR when the project's rules and the shared rules allow it: required checks and review pass, teammates have approved where they normally do, and nobody said hold. While checks or review fixes remain, keep watching even on hold. If only a teammate's approval remains and merging is allowed once it arrives, keep watching with `until: "merged"`. When the user must act or a held PR is ready for handoff, call `unwatch_pull_request`, say what it waits for, and hand back cleanly.
