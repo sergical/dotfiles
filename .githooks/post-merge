@@ -30,8 +30,16 @@ if ! chezmoi apply --error-on-conflict --keep-going </dev/null; then
   report "Not updated: ${files:-see chezmoi apply}. Run chezmoi diff."
 fi
 
-if ! git diff --quiet ORIG_HEAD HEAD -- dot_agents/agents.toml \
-  scripts/install-public-skills.sh scripts/normalize-opencode-user-skills.rb; then
-  scripts/install-public-skills.sh </dev/null ||
-    report "Skill install failed. Run scripts/install-public-skills.sh."
+# The record is written only after a successful install, so a failed one runs
+# again on the next pull.
+[ "$(chezmoi execute-template '{{ .profile_ai }}')" = true ] || exit 0
+installed=$(git rev-parse --git-path public-skills-installed)
+wanted=$(git rev-parse HEAD:dot_agents/agents.toml \
+  HEAD:scripts/install-public-skills.sh HEAD:scripts/normalize-opencode-user-skills.rb)
+if [ "$(cat "$installed" 2>/dev/null)" != "$wanted" ]; then
+  if scripts/install-public-skills.sh </dev/null; then
+    echo "$wanted" >"$installed"
+  else
+    report "Skill install failed. The next pull tries again, or run scripts/install-public-skills.sh."
+  fi
 fi

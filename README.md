@@ -17,6 +17,7 @@ chezmoi apply
 brew tap oven-sh/bun
 brew trust --formula oven-sh/bun/bun
 brew bundle install --no-upgrade --file=~/.Brewfile
+"$(chezmoi source-path)/scripts/install-public-skills.sh"
 ```
 
 Initialization asks for Git identity and whether to enable AI, editor, and AWS
@@ -29,8 +30,8 @@ take ownership of or rewrite that external checkout.
 
 Every pull of `main` installs what it brought in, through the
 `.githooks/post-merge` hook. The hook also runs the public skill installer when
-the skill list changed. It keeps a file that was edited on this machine and
-shows a notification that names it.
+the skill list changed, and again after a failed install. It keeps a file that
+was edited on this machine and shows a notification that names it.
 
 T3 Code pulls `main` by itself. On each machine, add this repository as a
 project and turn on its **Automatically pull** setting. To update by hand, run

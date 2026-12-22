@@ -19,7 +19,9 @@ jobs:
       - name: Check source
         run: |
           ./scripts/check-source.sh paths
-          sh -n scripts/check-agent-routing.sh scripts/check-source.sh scripts/install-public-skills.sh .githooks/pre-commit .githooks/prepare-commit-msg .githooks/post-merge
+          for script in scripts/check-agent-routing.sh scripts/check-source.sh scripts/install-public-skills.sh .githooks/*; do
+            sh -n "$script"
+          done
           ./scripts/check-agent-routing.sh
           ruby -c scripts/normalize-opencode-user-skills.rb
           git diff --check
