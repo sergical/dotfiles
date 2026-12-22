@@ -21,9 +21,10 @@ a machine that runs it.
    target you changed. Never run a bare `chezmoi apply`.
 4. Run the checks under Validation, commit, push, and open a pull request.
    Merge it when both jobs in `.github/workflows/validate.yml` pass.
-5. Run `git switch main && git pull --ff-only`, then `chezmoi apply <target>`
-   again for each changed target. A LaunchAgent that is new also needs
-   `launchctl bootstrap gui/$(id -u) <plist>` once.
+5. Run `git -C "$(chezmoi source-path)" pull --ff-only`, with `main` checked out
+   there. The `.githooks/post-merge` hook installs the change here, and on every
+   other machine when T3 Code pulls `main` there. A LaunchAgent that is new also needs
+   `launchctl bootstrap gui/$(id -u) <plist>` once on each machine.
 6. Run `scripts/status.sh` again. The change is done when it shows no
    commits that are not on GitHub, no source edits, and no differing file
    that belongs to your change.
@@ -149,7 +150,7 @@ Run from the repository root:
 ```sh
 ./scripts/check-source.sh
 git diff --check
-sh -n scripts/check-source.sh scripts/install-public-skills.sh .githooks/pre-commit .githooks/prepare-commit-msg
+for script in scripts/check-source.sh scripts/install-public-skills.sh .githooks/*; do sh -n "$script" || break; done
 ./scripts/check-agent-routing.sh
 ruby -c scripts/normalize-opencode-user-skills.rb
 npm ci --ignore-scripts

@@ -19,7 +19,9 @@ deterministic definitions on every machine; it does not provide a cross-harness
 runtime or move authentication between providers. See `docs/agent-routing.md`
 for the configuration boundaries and release procedure.
 
-Normal synchronization uses `chezmoi update`, whose generated local config runs
-`git pull --ff-only` before apply. High-churn package upgrades and skill installs
-remain explicit commands. The public skill installer also translates upstream
-user-only metadata for OpenCode without changing model-invoked skills.
+Each machine keeps itself up to date: T3 Code pulls `main`, and the
+`.githooks/post-merge` hook installs what the pull brought in, including public
+skills when their list changed. No machine needs to know about another.
+High-churn package upgrades remain explicit commands. The public skill installer
+also translates upstream user-only metadata for OpenCode without changing
+model-invoked skills.
