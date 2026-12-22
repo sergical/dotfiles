@@ -43,6 +43,11 @@ Theo both name false "done" as the most common failure of every model. */ -}}
 {{/* why: 5 sessions, for example "why did you stop watching them?". */ -}}
 - Finish the task. Do not stop to report progress or to wait for something
   you can check yourself.
+{{/* why: skill-studio #678 and sentry-devex #128 (2026-11-19) each did four
+things in one PR. Moved here from pr-body on 2026-12-21, because agents read
+that skill only after the work is written. It can raise the number of PRs, so
+allow for that when the merge trial below counts messages. */ -}}
+- Plan one change per PR. Split bigger work before you start.
 {{/* why: in 30 days to 2026-12-20 the user sent 113 short messages about
 merging or shipping, most of them a go-ahead. Trial until 2027-01-04: drop
 this if that count barely changes, or after a bad merge that mattered. */ -}}
