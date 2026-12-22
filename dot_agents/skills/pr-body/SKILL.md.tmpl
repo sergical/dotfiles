@@ -91,10 +91,15 @@ for the rest; Kent's visual-recap draws a Mermaid sequence diagram; Matt's
 Evidence is a before/after screenshot. The menu is written here because the
 old pointer to ~/.agents/skills/show-me/SKILL.md does not exist in eval
 sandboxes or cloud sessions. Only 45 of the owner's 199 PRs from Dec 10-17
-had an image. */ -}}
+had an image. 2026-12-22: in one day of UI fixes most PRs carried
+placeholders, because agents wrote that the command line cannot upload
+images and nobody ran `gh pr edit --help`. `--attach` has been in `gh` since
+2.99.0 (2026-09-01); it uploads the file and rewrites a local path in the
+body to the image link. The owner: "i thought they added that to gh cli?" */ -}}
 7. Add a `Before → After` section. For a change people can see (a screen, a
    page, a video), give a before and an after screenshot, or a short
-   recording when motion or several steps matter. If you could not capture
+   recording when motion or several steps matter. Attach them with
+   `gh pr create --attach` or `gh pr edit --attach`. If you could not capture
    them, say so and leave labeled placeholders; never invent an image link.
    For any other change, sketch the shape before and after with the smallest
    view that makes the point: pseudo-code, a call tree, a component or file
