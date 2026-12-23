@@ -11,6 +11,10 @@ Initialization stores profile choices in the machine-local Chezmoi config.
 | Personal | Pi models for personal subscriptions, Bedrock and Workers AI; the Sentry and Codex Claude plugins; Claude auto memory. Off by default, so a machine without the flag keeps the default Pi models, has those plugins and auto memory off, and on macOS gets the hourly `t3-fork-sync` LaunchAgent. |
 | All Macs | Zsh routes `cargo` through the mbx build cache when its shim is installed. Install mbx separately. Every six hours, `storage-keeper` cleans up finished agent work, unused simulator systems and old deploy images. It also checks package caches weekly and logs free space. |
 
+In Docker, Storage Keeper removes nameless images after a day, build steps that
+no build used for three days, and deploy images after two weeks. Images built
+here that still have a name stay, and so do containers and volumes.
+
 Storage Keeper waits a day before cleaning up Xcode builds, indexes and downloaded
 package artifacts for removed agent workspaces. It leaves source checkouts alone.
 If mbx is installed, Storage Keeper also checks its incremental Rust cache every

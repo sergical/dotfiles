@@ -30,8 +30,10 @@ Agents leave these things behind, and no tool removes them:
    a copy. An image goes when no container uses it, it is two weeks old, and
    every name it has starts with a registry address, such as
    registry.cloudflare.com/. An image built here has a plain name, so it stays.
-   Build cache older than two weeks goes too. Only the
-   Docker on this Mac is cleaned, never a remote one.
+   An image with no name goes after a day: a newer build took its name, and
+   nothing can start it by name again. Build steps go when no build used them
+   for three days. A later build runs them again. Only the Docker on this Mac
+   is cleaned, never a remote one.
 8. Old Xcode caches for removed agent workspaces and duplicate audio in
    Readily's shutdown test simulator. Personal Macs compare audio after 12 hours.
 9. On personal Macs, verification builds from finished work and superseded
@@ -79,6 +81,8 @@ SIMULATOR_MAX_BOOTED = 8 * 3600
 RUNTIME_UNUSED_FOR = 30 * DAY
 RUNTIME_NEVER_USED_FOR = 14 * DAY
 DOCKER_IMAGE_AGE = 14 * DAY
+DOCKER_NAMELESS_IMAGE_AGE = 1 * DAY
+DOCKER_BUILD_STEP_UNUSED_FOR = 3 * DAY
 CACHE_PRUNE_EVERY = 7 * DAY
 STATE = os.path.join(HOME, ".local/state/storage-watch")
 T3_STATE_DB = os.path.join(HOME, ".t3/userdata/statev2.sqlite")
@@ -651,14 +655,20 @@ def remove_docker_leftovers():
         else:
             continue
         count += 1
-    age = f"until={DOCKER_IMAGE_AGE // 3600}h"
-    # The default builder is the engine at --host, even when another builder is selected.
-    command = [*docker, "builder", "prune", "-f", "--builder", "default", "--filter", age]
-    if DRY_RUN:
-        log(f"  would run: {' '.join(command)}")
-    else:
+    for what, age, command in (
+        # Docker itself skips images that have a name or a container.
+        ("nameless images", DOCKER_NAMELESS_IMAGE_AGE, ["image", "prune", "-f"]),
+        # The default builder is the engine at --host, even when another builder is selected.
+        ("build steps", DOCKER_BUILD_STEP_UNUSED_FOR, ["builder", "prune", "-f", "--builder", "default"]),
+    ):
+        command = [*docker, *command, "--filter", f"until={age // 3600}h"]
+        if DRY_RUN:
+            log(f"  would run: {' '.join(command)}")
+            continue
         result = subprocess.run(command, capture_output=True, text=True, timeout=900)
-        log(f"docker: build cache prune: {'ok' if result.returncode == 0 else 'failed, ' + result.stderr.strip()[-120:]}")
+        # The last line is the space Docker freed.
+        output = result.stdout if result.returncode == 0 else "failed, " + result.stderr
+        log(f"docker: {what}: {(output.strip().splitlines() or ['nothing to remove'])[-1][-120:]}")
     log(f"docker: {count} deploy images {'listed' if DRY_RUN else 'removed'}")
 
 
