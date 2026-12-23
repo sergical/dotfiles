@@ -47,6 +47,14 @@ source = "getsentry/cli"
 ref = "c0c9c827435237e761f8d05c74ce9e16fc06b98f"
 path = "packages/cli/plugins/sentry-cli/skills/sentry-cli"
 
+# Points Sentry's Seer mascot at the change in a screenshot. The pr-body skill
+# uses it for changes that show in Sentry. Apache-2.0 licence.
+[[skills]]
+name = "seer-pointer"
+source = "getsentry/skills"
+ref = "6bc9c0e69772c3511c424a063e78f396566927dd"
+path = "skills/seer-pointer"
+
 [[skills]]
 name = "*"
 source = "sergical/mattpocock-skills"
