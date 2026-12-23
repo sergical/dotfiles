@@ -18,7 +18,7 @@ it. The branch stays, so `git worktree add` brings the folder back.
 
 In Docker, Storage Keeper removes nameless images after a day, Wrangler's
 `cloudflare-dev/` images a day after their last build, and deploy images after
-two weeks. It keeps at most 5 GB of build steps, the most recently used ones.
+two weeks. It trims build steps to about 5 GB, least recently used first.
 Other images built here that still have a name stay, and so do containers and
 volumes.
 

@@ -7,6 +7,7 @@ import plistlib
 import runpy
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -393,6 +394,48 @@ class StorageKeeperTest(unittest.TestCase):
             clean()
         self.assertEqual({path.name for path in root.iterdir()}, everything - {"merged"})
         self.assertEqual(git(main, "show", "merged:work.txt"), "merged")
+
+    def test_old_wrangler_images_go_while_recent_used_and_local_ones_stay(self):
+        now = time.time()
+        stamp = lambda days: time.strftime("%Y-%m-%dT%H:%M:%S.346078917Z", time.gmtime(now - days * 86400))
+        # id: names, days since it was built, days since it was last named
+        images = {
+            "old": (["cloudflare-dev/app:1", "registry.cloudflare.com/team/app:1"], 3, 2),
+            "rebuilt": (["cloudflare-dev/app:2"], 3, 0),
+            "container": (["cloudflare-dev/app:3"], 3, 2),
+            "local": (["examples-demo:arm64"], 90, 90),
+            "mixed": (["cloudflare-dev/app:4", "my-app:latest"], 3, 2),
+            "deploy": (["registry.cloudflare.com/team/app:5"], 3, 2),
+        }
+        details = {
+            name: [{"RepoTags": tags, "Created": stamp(built), "Metadata": {"LastTagTime": stamp(named)}, "Size": 1}]
+            for name, (tags, built, named) in images.items()
+        }
+        (self.home / "details.json").write_text(json.dumps(details))
+        docker = self.home / "bin/docker"
+        docker.parent.mkdir()
+        docker.write_text(f"""#!{sys.executable}
+import json, sys
+from pathlib import Path
+home = Path({str(self.home)!r})
+args = sys.argv[3:]  # after --host <socket>
+details = json.loads((home / "details.json").read_text())
+with open(home / "calls", "a") as calls:
+    calls.write(" ".join(args) + "\\n")
+if args[0] == "ps" or args[0] == "inspect":
+    print("container")
+elif args[0] == "images":
+    print("\\n".join(details))
+elif args[:2] == ["image", "inspect"]:
+    print(json.dumps(details[args[2]]))
+""")
+        docker.chmod(0o755)
+        with patch.dict(os.environ, PATH=f"{docker.parent}:{os.environ['PATH']}", DOCKER_HOST="unix:///fake"):
+            self.keeper["remove_docker_leftovers"]()
+        calls = (self.home / "calls").read_text().splitlines()
+        removed = [call for call in calls if call.startswith("rmi")]
+        self.assertEqual(removed, ["rmi cloudflare-dev/app:1 registry.cloudflare.com/team/app:1"])
+        self.assertTrue(any(call.startswith("builder prune") and "--max-used-space" in call for call in calls))
 
 
 if __name__ == "__main__":
