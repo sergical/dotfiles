@@ -40,10 +40,16 @@ Agents leave these things behind, and no tool removes them:
    successful test runs. Keep failures and the most recent success per test.
 10. Rust incremental builds left behind when a T3 worktree disappears.
     Ask mbx to clean those workspaces once their cache records are a day old.
+11. T3 Code worktrees whose work is merged. One goes only when all of these are
+    true: its last commit is in a merged pull request, Git shows no changed or
+    new files, the files Git ignores are only build output, nothing in it was
+    written for five days, no process uses it, and it has no open thread.
+    Git itself does the removal, without force, and the branch stays, so
+    `git worktree add` brings the folder back.
 
 This script removes those, and only those. Each one is rebuilt or downloaded
-again when needed. It never removes a worktree, source files, git data, or
-anything in Movies, Documents, Downloads or iCloud. mbx manages the Rust
+again when needed. It never removes unmerged work, uncommitted files, git
+data, or anything in Movies, Documents, Downloads or iCloud. mbx manages the Rust
 build cache.
 
 It logs free space on each run. When free space is under the floor after the
@@ -77,6 +83,7 @@ DAY = 86400
 THREAD_FINISHED_FOR = 1 * DAY
 # Scratch of a session that T3 Code does not know, such as one from a terminal.
 UNKNOWN_SCRATCH_IDLE = 14 * DAY
+MERGED_WORKTREE_IDLE = 5 * DAY
 SIMULATOR_MAX_BOOTED = 8 * 3600
 RUNTIME_UNUSED_FOR = 30 * DAY
 RUNTIME_NEVER_USED_FOR = 14 * DAY
@@ -89,6 +96,13 @@ T3_STATE_DB = os.path.join(HOME, ".t3/userdata/statev2.sqlite")
 T3_SCRATCH = os.path.join(HOME, ".t3/scratch")
 T3_WORKTREES = os.path.join(HOME, ".t3/worktrees")
 BUILD_FOLDERS = ("node_modules", ".next", ".turbo", ".output", "target")
+# What Git may ignore in a worktree that goes. Anything else, such as .env, a
+# screenshot, a log or a local database, may exist nowhere else and keeps it.
+# Only folders that one tool fills. People and agents also save files in dist,
+# build and .cache, and Git names an ignored folder without what is in it.
+REBUILT_FOLDERS = {*BUILD_FOLDERS, ".venv", "__pycache__", ".astro", ".svelte-kit", ".vite",
+                   ".pnpm-store", ".ruff_cache", ".pytest_cache", ".mypy_cache"}
+REBUILT_FILES = (".DS_Store", ".tsbuildinfo", "next-env.d.ts")
 CACHE_COMMANDS = (
     ["pnpm", "store", "prune"],
     ["npm", "cache", "clean", "--force"],
@@ -205,6 +219,13 @@ def thread_folders(*, scratch=False, check_busy=False):
     return finished
 
 
+def made_by_tool(folder):
+    """People also name a folder target. Cargo leaves a mark in its own."""
+    return os.path.basename(folder) != "target" or any(
+        os.path.exists(os.path.join(folder, mark)) for mark in ("CACHEDIR.TAG", ".rustc_info.json")
+    )
+
+
 def build_folders(worktree):
     for root, folders, _ in os.walk(worktree):
         if root[len(worktree):].count(os.sep) >= 4:
@@ -216,10 +237,7 @@ def build_folders(worktree):
                 folders.remove(name)
             elif name in BUILD_FOLDERS:
                 folders.remove(name)
-                # Only a folder that Cargo made, not a source folder named target.
-                if name != "target" or any(
-                    os.path.exists(os.path.join(path, mark)) for mark in ("CACHEDIR.TAG", ".rustc_info.json")
-                ):
+                if made_by_tool(path):
                     yield path
 
 
@@ -239,6 +257,73 @@ def clean_worktrees(threads):
             total += remove(path, "build folder of a finished thread")
             count += 1
     log(f"worktrees: {count} build folders of finished threads, {total:.1f} GB listed")
+
+
+def only_build_output_is_untracked(worktree):
+    # The explicit mode overrides status.showUntrackedFiles=no, which hides ignored files as well.
+    rows = run("git", "-C", worktree, "--no-optional-locks", "status", "--porcelain", "-z",
+               "--untracked-files=normal", "--ignored").split("\0")
+    # A lowercase letter or S marks a file whose edits Git was told not to show (assume-unchanged, skip-worktree).
+    if any(line[0].islower() or line[0] == "S" for line in run("git", "-C", worktree, "ls-files", "-v").splitlines()):
+        return False
+    for row in filter(None, rows):
+        if not row.startswith("!! "):
+            return False
+        parts = row[3:].split("/")
+        tool = next((n for n, name in enumerate(parts) if name in REBUILT_FOLDERS), None)
+        if tool is None:
+            if not row.endswith(REBUILT_FILES):
+                return False
+            continue
+        folder = os.path.join(worktree, *parts[:tool + 1])
+        if not made_by_tool(folder) or holds_a_repository(folder):
+            return False
+    return True
+
+
+def in_merged_pull_request(worktree):
+    """Whether HEAD is the last commit of a merged pull request. A branch name can be used again for other work."""
+    head = run("git", "-C", worktree, "rev-parse", "HEAD").strip()
+    origin = run("git", "-C", worktree, "remote", "get-url", "origin").strip()
+    repository = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$", origin)
+    if not repository:
+        return False
+    # Fails when the commit was never pushed, and when there is no network. Both keep the worktree.
+    answer = subprocess.run(["gh", "api", f"repos/{repository[1]}/commits/{head}/pulls",
+                             "--jq", f'any(.[]; .merged_at != null and .head.sha == "{head}")'], capture_output=True, text=True, timeout=60)
+    return answer.returncode == 0 and answer.stdout.strip() == "true"
+
+
+def remove_merged_worktrees():
+    if not shutil.which("gh"):
+        return
+    threads = thread_folders(check_busy=True)
+    cutoff = time.time() - MERGED_WORKTREE_IDLE
+    total = count = 0
+    for path in Path(T3_WORKTREES).glob("*/*"):
+        worktree = str(path)
+        # A linked worktree has a .git file. A full clone has a folder, with the only copy of its branches.
+        if path.resolve() != path or not (path / ".git").is_file() or threads.get(worktree) is False:
+            continue
+        try:
+            if not only_build_output_is_untracked(worktree) or not in_merged_pull_request(worktree):
+                continue
+            if written_since(worktree, cutoff) or in_use(path) or worktree in run("ps", "-Ao", "command="):
+                continue
+            # Checking many worktrees takes a minute. The user may have opened this one again meanwhile.
+            if thread_folders(check_busy=True).get(worktree) is False:
+                continue
+            size = int(run("du", "-skx", worktree).split()[0]) / 2**20
+            shared = run("git", "-C", worktree, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
+            if not DRY_RUN:
+                run("git", f"--git-dir={shared}", "worktree", "remove", worktree, timeout=600)
+        except Exception as error:
+            log(f"  kept worktree {path.relative_to(T3_WORKTREES)}: {error!r}")
+            continue
+        log(f"  {'would remove' if DRY_RUN else 'removed'} merged worktree {path.relative_to(T3_WORKTREES)} ({size:.1f} GB)")
+        total += size
+        count += 1
+    log(f"merged worktrees: {count} {'listed' if DRY_RUN else 'removed'}, {total:.1f} GB")
 
 
 def installed_dependencies(root, name, files):
@@ -880,6 +965,7 @@ def main():
     for step in (
         lambda: clean_verification(threads) if PERSONAL else None,
         clean_scratch_dependencies,
+        remove_merged_worktrees,
         clean_xcode_caches,
         clean_mbx_caches,
         clean_test_downloads,

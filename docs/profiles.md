@@ -11,6 +11,11 @@ Initialization stores profile choices in the machine-local Chezmoi config.
 | Personal | Pi models for personal subscriptions, Bedrock and Workers AI; the Sentry and Codex Claude plugins; Claude auto memory. Off by default, so a machine without the flag keeps the default Pi models, has those plugins and auto memory off, and on macOS gets the hourly `t3-fork-sync` LaunchAgent. |
 | All Macs | Zsh routes `cargo` through the mbx build cache when its shim is installed. Install mbx separately. Every six hours, `storage-keeper` cleans up finished agent work, unused simulator systems and old deploy images. It also checks package caches weekly and logs free space. |
 
+Storage Keeper removes a T3 worktree only when its last commit is in a merged
+pull request, nothing in it is uncommitted, new or ignored except build output,
+nothing was written for five days, no process uses it and no open thread owns
+it. The branch stays, so `git worktree add` brings the folder back.
+
 In Docker, Storage Keeper removes nameless images after a day, build steps that
 no build used for three days, and deploy images after two weeks. Images built
 here that still have a name stay, and so do containers and volumes.
