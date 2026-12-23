@@ -422,7 +422,9 @@ args = sys.argv[3:]  # after --host <socket>
 details = json.loads((home / "details.json").read_text())
 with open(home / "calls", "a") as calls:
     calls.write(" ".join(args) + "\\n")
-if args[0] == "ps" or args[0] == "inspect":
+if args[0] == "ps":
+    print("c0ffee")
+elif args[0] == "inspect" and args[-1] == "c0ffee":
     print("container")
 elif args[0] == "images":
     print("\\n".join(details))
