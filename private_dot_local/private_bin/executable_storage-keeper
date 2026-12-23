@@ -30,10 +30,13 @@ Agents leave these things behind, and no tool removes them:
    a copy. An image goes when no container uses it, it is two weeks old, and
    every name it has starts with a registry address, such as
    registry.cloudflare.com/. An image built here has a plain name, so it stays.
-   An image with no name goes after a day: a newer build took its name, and
-   nothing can start it by name again. Build steps go when no build used them
-   for three days. A later build runs them again. Only the Docker on this Mac
-   is cleaned, never a remote one.
+   The exception is cloudflare-dev/, the name Wrangler gives the images it
+   builds. It makes a new one per deploy, so those go a day after their last
+   build. An image with no name goes after a day: a newer build took its name,
+   and nothing can start it by name again. Build steps are capped at 5 GB,
+   least recently used first. An age limit never fired, because agents build
+   every day. A later build runs them again. Only the Docker on this Mac is
+   cleaned, never a remote one.
 8. Old Xcode caches for removed agent workspaces and duplicate audio in
    Readily's shutdown test simulator. Personal Macs compare audio after 12 hours.
 9. On personal Macs, verification builds from finished work and superseded
@@ -89,7 +92,8 @@ RUNTIME_UNUSED_FOR = 30 * DAY
 RUNTIME_NEVER_USED_FOR = 14 * DAY
 DOCKER_IMAGE_AGE = 14 * DAY
 DOCKER_NAMELESS_IMAGE_AGE = 1 * DAY
-DOCKER_BUILD_STEP_UNUSED_FOR = 3 * DAY
+DOCKER_WRANGLER_IMAGE_AGE = 1 * DAY
+DOCKER_BUILD_STEPS_MAX = "5GB"
 CACHE_PRUNE_EVERY = 7 * DAY
 STATE = os.path.join(HOME, ".local/state/storage-watch")
 T3_STATE_DB = os.path.join(HOME, ".t3/userdata/statev2.sqlite")
@@ -711,6 +715,10 @@ def from_registry(tag):
     return bool(slash) and "." in host
 
 
+def from_wrangler(tag):
+    return tag.startswith("cloudflare-dev/")
+
+
 def remove_docker_leftovers():
     if not shutil.which("docker"):
         return
@@ -740,9 +748,12 @@ def remove_docker_leftovers():
             continue
         details = json.loads(run(*docker, "image", "inspect", image))[0]
         tags = details.get("RepoTags") or []
-        if not tags or not all(from_registry(tag) for tag in tags):
+        if not tags or not all(from_registry(tag) or from_wrangler(tag) for tag in tags):
             continue
-        if time.time() - utc_seconds(details["Created"]) < DOCKER_IMAGE_AGE:
+        # A build that changes nothing only adds a name, so the last naming counts as use.
+        used = max(details["Created"], (details.get("Metadata") or {}).get("LastTagTime") or "")
+        age = DOCKER_WRANGLER_IMAGE_AGE if any(map(from_wrangler, tags)) else DOCKER_IMAGE_AGE
+        if time.time() - utc_seconds(used) < age:
             continue
         name = f"Docker image {', '.join(tags)} ({details.get('Size', 0) / 2**30:.1f} GB)"
         if DRY_RUN:
@@ -752,13 +763,13 @@ def remove_docker_leftovers():
         else:
             continue
         count += 1
-    for what, age, command in (
+    for what, command in (
         # Docker itself skips images that have a name or a container.
-        ("nameless images", DOCKER_NAMELESS_IMAGE_AGE, ["image", "prune", "-f"]),
+        ("nameless images", ["image", "prune", "-f", "--filter", f"until={DOCKER_NAMELESS_IMAGE_AGE // 3600}h"]),
         # The default builder is the engine at --host, even when another builder is selected.
-        ("build steps", DOCKER_BUILD_STEP_UNUSED_FOR, ["builder", "prune", "-f", "--builder", "default"]),
+        ("build steps", ["builder", "prune", "-af", "--builder", "default", "--max-used-space", DOCKER_BUILD_STEPS_MAX]),
     ):
-        command = [*docker, *command, "--filter", f"until={age // 3600}h"]
+        command = [*docker, *command]
         if DRY_RUN:
             log(f"  would run: {' '.join(command)}")
             continue

@@ -16,9 +16,11 @@ pull request, nothing in it is uncommitted, new or ignored except build output,
 nothing was written for five days, no process uses it and no open thread owns
 it. The branch stays, so `git worktree add` brings the folder back.
 
-In Docker, Storage Keeper removes nameless images after a day, build steps that
-no build used for three days, and deploy images after two weeks. Images built
-here that still have a name stay, and so do containers and volumes.
+In Docker, Storage Keeper removes nameless images after a day, Wrangler's
+`cloudflare-dev/` images a day after their last build, and deploy images after
+two weeks. It trims build steps to about 5 GB, least recently used first.
+Other images built here that still have a name stay, and so do containers and
+volumes.
 
 Storage Keeper waits a day before cleaning up Xcode builds, indexes and downloaded
 package artifacts for removed agent workspaces. It leaves source checkouts alone.
