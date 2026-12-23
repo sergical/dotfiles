@@ -229,6 +229,13 @@ def clean_worktrees(threads):
         if not done or not worktree.startswith(T3_WORKTREES + os.sep) or not os.path.isdir(worktree):
             continue
         for path in build_folders(worktree):
+            try:
+                if holds_a_repository(path):
+                    log(f"  kept {path.replace(HOME, '~')}: a Git repository is inside")
+                    continue
+            except OSError as error:
+                log(f"  kept {path.replace(HOME, '~')}: {error}")
+                continue
             total += remove(path, "build folder of a finished thread")
             count += 1
     log(f"worktrees: {count} build folders of finished threads, {total:.1f} GB listed")
@@ -261,7 +268,7 @@ def scratch_dependencies(workspace):
                                          capture_output=True, timeout=30)
                 if tracked.returncode or tracked.stdout:
                     continue
-            if not any(".git" in dirs or ".git" in names for _, dirs, names in os.walk(path, onerror=raise_walk_error)):
+            if not holds_a_repository(path):
                 yield path
         depth = root[len(workspace):].count(os.sep)
         folders[:] = [name for name in folders if depth < 4 and not name.startswith(".")
@@ -271,6 +278,11 @@ def scratch_dependencies(workspace):
 
 def raise_walk_error(error):
     raise error
+
+
+def holds_a_repository(folder):
+    """Such as a dependency that someone checked out to debug it. Its commits may exist nowhere else."""
+    return any(".git" in dirs or ".git" in names for _, dirs, names in os.walk(folder, onerror=raise_walk_error))
 
 
 def clean_scratch_dependencies():
