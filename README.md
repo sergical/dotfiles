@@ -41,10 +41,10 @@ project and turn on its **Automatically pull** setting. To update by hand, run
 autostashing divergent local source changes.
 
 Public external skills are commit-pinned in `~/.agents/agents.toml`, which holds
-11 declarations that currently resolve to 103 installed skills. Chezmoi also
+12 declarations that currently resolve to 104 installed skills. Chezmoi also
 owns 10 repository-local skills (`babysit-pr`, `dev-servers`, `diff-review`,
 `full-send`, `full-stop`, `pr-body`, `simplify-code`, `test-audit`, `testing`
-and `video-context`), for 113 portable skills in total. Shared global instructions
+and `video-context`), for 114 portable skills in total. Shared global instructions
 live in `~/.agents/AGENTS.md`. Codex, Pi, OpenCode2 and Antigravity
 (`~/.gemini/AGENTS.md`, plus `~/.gemini/config/skills` -> `~/.agents/skills`) link
 to those shared locations.
