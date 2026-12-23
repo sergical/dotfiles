@@ -338,6 +338,62 @@ class StorageKeeperTest(unittest.TestCase):
         self.assertTrue((checkout / "index.js").exists())
         self.assertFalse(installed.exists())
 
+    def test_only_idle_worktrees_whose_every_file_is_merged_or_rebuilt_are_removed(self):
+        db = Path(self.keeper["T3_STATE_DB"])
+        db.parent.mkdir(parents=True)
+        def git(folder, *command):
+            return subprocess.run(["git", "-C", str(folder), "-c", "user.name=Example", "-c",
+                                   "user.email=test@example.invalid", *command],
+                                  check=True, capture_output=True, text=True).stdout.strip()
+        main = self.home / "main"
+        main.mkdir()
+        git(main, "init", "-q")
+        git(main, "remote", "add", "origin", "https://github.com/example/app.git")
+        (main / ".gitignore").write_text(".env\nnode_modules\ndist\ntarget\n")
+        git(main, "add", ".")
+        git(main, "commit", "-qm", "Start")
+        root = Path(self.keeper["T3_WORKTREES"]) / "app"
+        old = time.time() - 6 * 86400
+        with sqlite3.connect(db) as connection:
+            connection.executescript("""
+                create table orchestration_v2_projection_threads
+                    (thread_id text, payload_json text, archived_at text, deleted_at text);
+                create table orchestration_v2_projection_runs (thread_id text, status text);
+            """)
+            for name in ("merged", "unmerged", "changed", "new-file", "secret", "built", "named-target", "recent", "open", "busy"):
+                project = root / name
+                git(main, "worktree", "add", "-q", "-b", name, str(project))
+                (project / "work.txt").write_text(name)
+                git(project, "add", ".")
+                git(project, "commit", "-qm", name)
+                (project / "node_modules").mkdir()
+                (project / "node_modules/package.js").write_text("installed")
+                extra = {"changed": "work.txt", "new-file": "notes.md", "secret": ".env", "built": "dist/.env",
+                         "named-target": "target/test.log"}.get(name)
+                if extra:
+                    (project / extra).parent.mkdir(exist_ok=True)
+                    (project / extra).write_text("only here")
+                if name != "recent":
+                    for item in project.rglob("*"):
+                        os.utime(item, (old, old))
+                if name == "open":
+                    connection.execute("insert into orchestration_v2_projection_threads values (?, ?, null, null)",
+                                       (name, json.dumps({"worktreePath": str(project)})))
+        commands = self.home / "bin"
+        commands.mkdir()
+        gh = commands / "gh"
+        gh.write_text(f'#!/bin/sh\ncase "$*" in *{git(root / "unmerged", "rev-parse", "HEAD")}*) echo false;; *) echo true;; esac\n')
+        gh.chmod(0o755)
+        clean = self.keeper["remove_merged_worktrees"]
+        everything = {path.name for path in root.iterdir()}
+        with patch.dict(os.environ, PATH=f"{commands}:{os.environ['PATH']}"), (root / "busy/work.txt").open():
+            with patch.dict(clean.__globals__, DRY_RUN=True):
+                clean()
+            self.assertEqual({path.name for path in root.iterdir()}, everything)
+            clean()
+        self.assertEqual({path.name for path in root.iterdir()}, everything - {"merged"})
+        self.assertEqual(git(main, "show", "merged:work.txt"), "merged")
+
 
 if __name__ == "__main__":
     unittest.main()
