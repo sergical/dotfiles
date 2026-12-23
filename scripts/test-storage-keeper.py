@@ -326,6 +326,18 @@ class StorageKeeperTest(unittest.TestCase):
             if project != done:
                 self.assertTrue((project / "node_modules").is_dir(), project.name)
 
+    def test_build_folders_of_finished_worktrees_go_unless_a_repository_is_inside(self):
+        worktree = Path(self.keeper["T3_WORKTREES"]) / "app/done"
+        checkout = worktree / "node_modules/dependency"
+        installed = worktree / "packages/web/node_modules/dependency"
+        for folder in (checkout, installed):
+            folder.mkdir(parents=True)
+            (folder / "index.js").write_text("code")
+        subprocess.run(["git", "init", "-q", str(checkout)], check=True)
+        self.keeper["clean_worktrees"]({str(worktree): True})
+        self.assertTrue((checkout / "index.js").exists())
+        self.assertFalse(installed.exists())
+
 
 if __name__ == "__main__":
     unittest.main()
