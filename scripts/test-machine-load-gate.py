@@ -39,5 +39,5 @@ assert refused("cargo test", IDLE_CARGO, 1), "a cargo test behind mbx must hold 
 assert not refused("cargo test", COMPILING_CARGO, 2), "one cargo build must hold one turn"
 script = "<<'EOF'\ncargo test\nEOF\n"
 assert not refused(f"cat > build.sh {script}", IDLE_CARGO, 1), "writing a script is not a heavy job"
-assert refused(f"bash {script}", IDLE_CARGO, 1), "a script piped to a shell is a heavy job"
+assert refused(f"bash{script}", IDLE_CARGO, 1), "a script piped to a shell is a heavy job"
 print("Load gate checks pass.")
