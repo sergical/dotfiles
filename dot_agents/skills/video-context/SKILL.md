@@ -99,7 +99,7 @@ yt-dlp --flat-playlist --playlist-end 20 --print "%(id)s|%(title)s" \
 | Symptom | Fix |
 | --- | --- |
 | HTTP 403 or "Sign in to confirm" | Run again with `SUMMARIZE_YT_DLP_COOKIES_FROM_BROWSER=chrome` |
-| "Media file transcription requires…" | Run `chezmoi apply` (it installs the whisper model) and `brew bundle install --no-upgrade --file=~/.Brewfile` (it installs `whisper-cli`) |
+| "Media file transcription requires…" | Run `chezmoi apply ~/.summarize/cache/whisper-cpp/models/ggml-base.bin` (it installs the whisper model) and `brew bundle install --no-upgrade --file=~/.Brewfile` (it installs `whisper-cli`) |
 | Loom, X or Vimeo URL fails | Run `yt-dlp -f ba -o "$SCRATCH/audio.%(ext)s" "$URL"`, then run `summarize` on the file |
 | Empty output, exit 0 | The URL is a channel, playlist or page; see "Channels and playlists" |
 
