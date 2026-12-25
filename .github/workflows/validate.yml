@@ -124,6 +124,9 @@ jobs:
         if: runner.os == 'macOS'
         run: python3 scripts/test-storage-keeper.py
 
+      - name: Check load gate
+        run: python3 scripts/test-machine-load-gate.py
+
       - name: Render and apply to an isolated home
         shell: bash
         run: |

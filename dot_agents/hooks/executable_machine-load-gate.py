@@ -75,7 +75,7 @@ HEREDOC = re.compile(
     r"^(?P<line>[^\n]*?<<-?\s*(?P<q>['\"]?)(?P<tag>\w+)(?P=q)[^\n]*\n)(?P<body>.*?)^\s*(?P=tag)[ \t]*$",
     re.MULTILINE | re.DOTALL,
 )
-RUNS_HEREDOC = re.compile(r"\b(?:ba|z)?sh\b|\bssh\b")
+RUNS_HEREDOC = re.compile(r"(?:^|[\s;&|(/])(?:ba|z|s)?sh(?=\s|$)")
 
 
 def command_of(payload):

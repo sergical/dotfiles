@@ -19,7 +19,8 @@ echo "Source edits not committed:"
 git status --short | sed 's/^/  /'
 echo "Files on this machine that differ from the source (chezmoi status; first letter: the file changed here, second: apply would change it):"
 chezmoi status | sed 's/^/  /'
-# Codex skips a hook without a word until the user trusts it.
+# Codex skips a hook without a word until the user trusts it. This finds hooks
+# that were never trusted, not hooks that changed after the user trusted them.
 python3 - <<'PY'
 import json, os, re
 home = os.path.expanduser("~/.codex")
