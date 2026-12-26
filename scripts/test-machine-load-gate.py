@@ -40,4 +40,13 @@ assert not refused("cargo test", COMPILING_CARGO, 2), "one cargo build must hold
 script = "<<'EOF'\ncargo test\nEOF\n"
 assert not refused(f"cat > build.sh {script}", IDLE_CARGO, 1), "writing a script is not a heavy job"
 assert refused(f"bash{script}", IDLE_CARGO, 1), "a script piped to a shell is a heavy job"
+for heavy in ("$(cargo test)", "$(pnpm build)", "`cargo test`"):
+    for tag in ("'EOF'", '"EOF"', "\\EOF"):
+        report = f"cat > report.md <<{tag}\nResult: {heavy}\nEOF\n"
+        assert not refused(report, IDLE_CARGO, 1), f"a quoted heredoc is only text: {report}"
+    for start in ("<<EOF", "<<-EOF"):
+        report = f"cat > report.md {start}\nResult: {heavy}\nEOF\n"
+        assert refused(report, IDLE_CARGO, 1), f"an unquoted heredoc runs its commands: {report}"
+plain = "cat > notes.md <<EOF\ncargo test\nToday: $(date)\nRun \\`cargo test\\` or \\$(pnpm build)\nEOF\n"
+assert not refused(plain, IDLE_CARGO, 1), "plain and escaped text in an unquoted heredoc is not a command"
 print("Load gate checks pass.")

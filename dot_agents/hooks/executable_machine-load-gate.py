@@ -71,8 +71,9 @@ CARGO_JOB = re.compile(r"(?:^|/)cargo(?:-\w+)?\s+(?:--config\s+\S+\s+|[+-]\S+\s+
 RUSTC = re.compile(r"(?:^|/)rustc(?:\s|$)")
 WATCHER = re.compile(r"\s(?:--watch|-w|watch)(?:\s|$)")
 # Text written to a file with `<<EOF` is not a command. Text piped to a shell is.
+# So is a `$(...)` or backtick command in the text, unless the tag is quoted.
 HEREDOC = re.compile(
-    r"^(?P<line>[^\n]*?<<-?\s*(?P<q>['\"]?)(?P<tag>\w+)(?P=q)[^\n]*\n)(?P<body>.*?)^\s*(?P=tag)[ \t]*$",
+    r"^(?P<line>[^\n]*?<<-?\s*(?P<q>['\"\\]?)(?P<tag>\w+)[^\n]*\n)(?P<body>.*?)^\s*(?P=tag)[ \t]*$",
     re.MULTILINE | re.DOTALL,
 )
 RUNS_HEREDOC = re.compile(r"(?:^|[\s;&|(/])(?:ba|z|s)?sh(?=[\s<]|$)")
@@ -86,10 +87,38 @@ def command_of(payload):
     return command if isinstance(command, str) else ""
 
 
+def substitutions(text):
+    """Return each command the shell runs to fill in `text`, one per line."""
+    commands = []
+    start = depth = 0
+    closer = None
+    for token in re.finditer(r"\\.|\$\(|[()`]", text, re.DOTALL):
+        mark = token.group()
+        if closer is None:
+            if mark in ("$(", "`"):
+                closer = ")" if mark == "$(" else "`"
+                start, depth = token.end(), 1
+        elif mark == closer:
+            depth -= 1
+            if depth == 0:
+                commands.append(text[start:token.start()])
+                closer = None
+        elif closer == ")" and mark in ("$(", "("):
+            depth += 1
+    if closer:
+        commands.append(text[start:])
+    return "".join(command + "\n" for command in commands)
+
+
 def without_file_text(command):
-    return HEREDOC.sub(
-        lambda m: m.group(0) if RUNS_HEREDOC.search(m["line"]) else m["line"], command
-    )
+    def keep_commands(heredoc):
+        if RUNS_HEREDOC.search(heredoc["line"]):
+            return heredoc.group(0)
+        if heredoc["q"]:
+            return heredoc["line"]
+        return heredoc["line"] + substitutions(heredoc["body"])
+
+    return HEREDOC.sub(keep_commands, command)
 
 
 def seconds(etime):
