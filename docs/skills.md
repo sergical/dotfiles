@@ -34,13 +34,11 @@ frontmatter `name` differ.
 ## Naming Policy
 
 Use a source prefix for a new skill when the source owns the ID and the prefix
-improves discovery. Existing `emil-*` and `cmux-*` families follow this pattern.
+improves discovery. Existing `emil-*` and `matt-*` families follow this pattern.
 
 Preserve a third-party canonical ID when an installer owns the directory. Add a
 prefix only after the installer and every consuming harness support aliases, or
 after deliberately vendoring the skill and migrating every cross-reference.
-Matt Pocock's public pack currently falls into this category; use `ask-matt` as
-its router and `skill-inventory matt` as its provenance view.
 
 When adding, removing, or changing an installer, verify that every installed
 skill appears under a known source and review any override before accepting it.

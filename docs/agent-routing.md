@@ -45,9 +45,9 @@ project order, nested behavior, and child-context rules in each harness.
 Prefer source-first changes for normal maintenance:
 
 ```sh
-chezmoi edit ~/.config/opencode/agents/build.md
+chezmoi edit ~/.config/opencode/agents/plan.md
 chezmoi diff
-chezmoi apply ~/.config/opencode/agents/build.md
+chezmoi apply ~/.config/opencode/agents/plan.md
 ```
 
 Use the same pattern for Claude, Codex, Pi, and shared skill targets. Source-first

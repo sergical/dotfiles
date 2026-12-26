@@ -40,12 +40,8 @@ project and turn on its **Automatically pull** setting. To update by hand, run
 `chezmoi update`. It pulls fast-forward only, so it fails instead of rebasing or
 autostashing divergent local source changes.
 
-Public external skills are commit-pinned in `~/.agents/agents.toml`, which holds
-12 declarations that currently resolve to 104 installed skills. Chezmoi also
-owns 10 repository-local skills (`babysit-pr`, `dev-servers`, `diff-review`,
-`full-send`, `full-stop`, `pr-body`, `simplify-code`, `test-audit`, `testing`
-and `video-context`), for 114 portable skills in total. Shared global instructions
-live in `~/.agents/AGENTS.md`. Codex, Pi, OpenCode2 and Antigravity
+Public external skills are commit-pinned in `~/.agents/agents.toml`. Chezmoi
+also owns the skills in `dot_agents/skills/`. Shared global instructions live in `~/.agents/AGENTS.md`. Codex, Pi, OpenCode2 and Antigravity
 (`~/.gemini/AGENTS.md`, plus `~/.gemini/config/skills` -> `~/.agents/skills`) link
 to those shared locations.
 After every dotagents update the installer runs

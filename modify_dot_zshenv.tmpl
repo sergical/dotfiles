@@ -22,8 +22,8 @@ EOF
 )
 MBX_BLOCK="$mbx_block" awk '
 BEGIN { mbx = ENVIRON["MBX_BLOCK"] ORS }
-/^# >>> (mbx Cargo shim|machine job limits|telemetry opt-out|executor host) >>>$/ { skip = 1; next }
-/^# <<< (mbx Cargo shim|machine job limits|telemetry opt-out|executor host) <<<$/ { skip = 0; next }
+/^# >>> (mbx Cargo shim|machine job limits|agent shell|telemetry opt-out|executor host) >>>$/ { skip = 1; next }
+/^# <<< (mbx Cargo shim|machine job limits|agent shell|telemetry opt-out|executor host) <<<$/ { skip = 0; next }
 !skip {
   pending = pending $0 ORS
   if (pending == mbx) {
@@ -59,6 +59,12 @@ fi
 export VITEST_MAX_WORKERS VITEST_MAX_THREADS VITEST_MAX_FORKS VITEST_MIN_THREADS VITEST_MIN_FORKS
 export CARGO_BUILD_JOBS GOMAXPROCS RAYON_NUM_THREADS
 # <<< machine job limits <<<
+# >>> agent shell >>>
+# Managed by chezmoi (modify_dot_zshenv.tmpl). Edit the source, not this block.
+# Agents write bash. Without this, zsh skips the whole command when a pattern
+# such as `grep --include=*.ts` or `ls /tmp/x*` matches no file.
+[[ -o interactive ]] || setopt no_nomatch
+# <<< agent shell <<<
 # >>> telemetry opt-out >>>
 # Managed by chezmoi (modify_dot_zshenv.tmpl). Edit the source, not this block.
 : ${T3CODE_TELEMETRY_ENABLED:=false}

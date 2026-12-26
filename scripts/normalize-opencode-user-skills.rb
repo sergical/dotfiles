@@ -7,8 +7,6 @@
 # agents/openai.yaml sets `policy.allow_implicit_invocation: false`, so this
 # script writes that file for every user-only skill too.
 EXTERNAL_USER_INVOKED_SKILLS = %w[
-  cmux-diagnostics
-  code-review
   matt-tdd
   matt-wizard
 ].freeze

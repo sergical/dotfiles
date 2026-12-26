@@ -16,8 +16,16 @@
 {{- end }}
   "model": "claude-opus-5-5",
   "skillOverrides": {
+{{- if dig "profile_personal" false . }}
+{{- range list "android-widget-builder" "built-in-browser" "chrome-browser" "computer-use" "deep-research" "docs" "docx" "google-workspace" "import-memory" "iphone-widget-builder" "morning" "pdf" "pptx" "skill-creator" "xlsx" }}
+    "anthropic-skills:{{ . }}": "name-only",
+{{- end }}
+{{- end }}
     "code-review": "user-invocable-only"
   },
+{{- if dig "profile_personal" false . }}
+  "deniedMcpServers": [{ "serverName": "claude.ai Vercel" }],
+{{- end }}
   "statusLine": {
     "type": "command",
     "command": "{{ .chezmoi.homeDir }}/.claude/bin/ccstatusline-autocompact",
@@ -25,7 +33,9 @@
     "refreshInterval": 10
   },
   "enabledPlugins": {
-    "sentry@claude-plugins-official": {{ dig "profile_personal" false . }},
+{{- if dig "profile_personal" false . }}
+    "vercel@synced": false,
+{{- end }}
     "codex@openai-codex": {{ dig "profile_personal" false . }},
     "cc-plugin-you-should-know@builtin": true,
     "image-diet@sergical": true,

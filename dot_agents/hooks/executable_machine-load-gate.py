@@ -64,10 +64,19 @@ JOBS = (
 # The shell that an agent command runs in repeats the command text. Skip it.
 SHELL = re.compile(r"^\S*(?:zsh|bash|sh)\s+-")
 # `cargo run` and `cargo tauri dev` stay alive while the app runs, so they count
-# only while they compile: one job for each group of rustc processes.
-CARGO = re.compile(r"(?:^|/)cargo(?:-\w+)?\s+(?:\+\S+\s+)?(?:build|test|check|clippy|nextest|install)\b")
+# only while they compile. The mbx shim puts options before the subcommand, and
+# starts each rustc through its own wrapper process.
+CARGO = re.compile(r"(?:^|/)cargo(?:-\w+)?\s")
+CARGO_JOB = re.compile(r"(?:^|/)cargo(?:-\w+)?\s+(?:--config\s+\S+\s+|[+-]\S+\s+)*(?:build|test|check|clippy|nextest|install)\b")
 RUSTC = re.compile(r"(?:^|/)rustc(?:\s|$)")
 WATCHER = re.compile(r"\s(?:--watch|-w|watch)(?:\s|$)")
+# Text written to a file with `<<EOF` is not a command. Text piped to a shell is.
+# So is a `$(...)` or backtick command in the text, unless the tag is quoted.
+HEREDOC = re.compile(
+    r"^(?P<line>[^\n]*?<<-?\s*(?P<q>['\"\\]?)(?P<tag>\w+)[^\n]*\n)(?P<body>.*?)^\s*(?P=tag)[ \t]*$",
+    re.MULTILINE | re.DOTALL,
+)
+RUNS_HEREDOC = re.compile(r"(?:^|[\s;&|(/])(?:ba|z|s)?sh(?=[\s<]|$)")
 
 
 def command_of(payload):
@@ -76,6 +85,40 @@ def command_of(payload):
         # Codex sends ["bash", "-lc", "<script>"]. Check each part by itself.
         command = "\n".join(str(part) for part in command)
     return command if isinstance(command, str) else ""
+
+
+def substitutions(text):
+    """Return each command the shell runs to fill in `text`, one per line."""
+    commands = []
+    start = depth = 0
+    closer = None
+    for token in re.finditer(r"\\.|\$\(|[()`]", text, re.DOTALL):
+        mark = token.group()
+        if closer is None:
+            if mark in ("$(", "`"):
+                closer = ")" if mark == "$(" else "`"
+                start, depth = token.end(), 1
+        elif mark == closer:
+            depth -= 1
+            if depth == 0:
+                commands.append(text[start:token.start()])
+                closer = None
+        elif closer == ")" and mark in ("$(", "("):
+            depth += 1
+    if closer:
+        commands.append(text[start:])
+    return "".join(command + "\n" for command in commands)
+
+
+def without_file_text(command):
+    def keep_commands(heredoc):
+        if RUNS_HEREDOC.search(heredoc["line"]):
+            return heredoc.group(0)
+        if heredoc["q"]:
+            return heredoc["line"]
+        return heredoc["line"] + substitutions(heredoc["body"])
+
+    return HEREDOC.sub(keep_commands, command)
 
 
 def seconds(etime):
@@ -94,33 +137,38 @@ def running_jobs():
         capture_output=True, text=True, timeout=20,
     ).stdout
     jobs = []
-    cargo = set()
-    rust_builds = {}
+    parents = {}
+    cargo = {}
+    rustc = {}
     for line in output.splitlines():
         fields = line.split(None, 3)
         if len(fields) < 4:
             continue
         pid, parent, etime, command = fields
+        parents[pid] = parent
         age = seconds(etime)
         if RUSTC.search(command):
-            # One cargo build runs many rustc processes. Count the build once.
-            rust_builds[parent] = max(age, rust_builds.get(parent, 0))
+            rustc[pid] = age
             continue
         if age > MAX_JOB_AGE or WATCHER.search(command) or SHELL.search(command):
             continue
         if CARGO.search(command):
-            cargo.add(pid)
-            jobs.append(("rust build or test", age, command))
+            cargo[pid] = (age, command) if CARGO_JOB.search(command) else None
             continue
         for kind, pattern in JOBS:
             if pattern.search(command):
                 jobs.append((kind, age, command))
                 break
-    jobs += [
-        ("rust build", age, "cargo")
-        for parent, age in rust_builds.items()
-        if parent not in cargo
-    ]
+    # One cargo command runs many rustc processes. Count the command once.
+    builds = {pid: job for pid, job in cargo.items() if job}
+    for pid, age in rustc.items():
+        owner = pid
+        while owner in parents and owner not in cargo:
+            owner = parents[owner]
+        if not cargo.get(owner):
+            build = owner if owner in cargo else parents[pid]
+            builds[build] = max((age, "cargo"), builds.get(build, (0, "cargo")))
+    jobs += [("rust build or test", age, command) for age, command in builds.values()]
     return jobs
 
 
@@ -190,7 +238,7 @@ def refuse(jobs, cursor):
 
 def main():
     payload = json.load(sys.stdin)
-    command = command_of(payload)
+    command = without_file_text(command_of(payload))
     if not HEAVY_COMMAND.search(command):
         return
     os.makedirs(STATE, exist_ok=True)

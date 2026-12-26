@@ -19,5 +19,21 @@ echo "Source edits not committed:"
 git status --short | sed 's/^/  /'
 echo "Files on this machine that differ from the source (chezmoi status; first letter: the file changed here, second: apply would change it):"
 chezmoi status | sed 's/^/  /'
+# Codex skips a hook without a word until the user trusts it. This finds hooks
+# that were never trusted, not hooks that changed after the user trusted them.
+python3 - <<'PY'
+import json, os, re
+home = os.path.expanduser("~/.codex")
+try:
+    hooks = json.load(open(f"{home}/hooks.json"))["hooks"]
+    config = open(f"{home}/config.toml").read()
+except (OSError, KeyError, ValueError):
+    raise SystemExit
+for event, groups in hooks.items():
+    key = re.sub(r"(?<!^)(?=[A-Z])", "_", event).lower()
+    for group in range(len(groups)):
+        if f"{home}/hooks.json:{key}:{group}:0" not in config:
+            print(f"Codex does not run its {event} hook. Start codex, enter /hooks and trust it.")
+PY
 echo "Open pull requests:"
 gh pr list --state open --json number,title,headRefName --template '{{ range . }}  #{{ .number }} {{ .title }} ({{ .headRefName }}){{ "\n" }}{{ end }}' 2>/dev/null || echo "  (gh not available)"

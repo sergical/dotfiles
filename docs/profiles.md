@@ -5,10 +5,10 @@ Initialization stores profile choices in the machine-local Chezmoi config.
 | Profile | Contents |
 | --- | --- |
 | Base | Zsh, Git, GitHub CLI behavior, Homebrew intent |
-| AI | Shared instructions, Antigravity/Claude/Codex/Cursor/OpenCode2/Pi routing, 10 repository-owned skills, and 12 public dotagents declarations |
+| AI | Shared instructions, Antigravity/Claude/Codex/Cursor/OpenCode2/Pi routing, repository-owned skills, and public dotagents declarations |
 | Editor | Cursor preferences, cmux shortcuts, cspell dictionary |
 | AWS | Locally rendered SSO profiles from prompted account metadata |
-| Personal | Pi models for personal subscriptions, Bedrock and Workers AI; the Sentry and Codex Claude plugins; Claude auto memory. Off by default, so a machine without the flag keeps the default Pi models, has those plugins and auto memory off, and on macOS gets the hourly `t3-fork-sync` LaunchAgent. |
+| Personal | Pi models for personal subscriptions, Bedrock and Workers AI; the Codex Claude plugin; Claude auto memory; a shorter Claude tool and skill list (no Vercel connector or plugin, claude.ai skills by name only). Off by default, so a machine without the flag keeps the default Pi models, has that plugin and auto memory off, and on macOS gets the hourly `t3-fork-sync` LaunchAgent. |
 | All Macs | Zsh routes `cargo` through the mbx build cache when its shim is installed. Install mbx separately. Every six hours, `storage-keeper` cleans up finished agent work, unused simulator systems and old deploy images. It also checks package caches weekly and logs free space. |
 
 Storage Keeper removes a T3 worktree only when its last commit is in a merged

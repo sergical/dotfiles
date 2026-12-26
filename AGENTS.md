@@ -96,9 +96,7 @@ repository.
    `exclude` for reviewed wildcard packs.
 5. Decide whether the skill is model-visible or explicitly user-invoked.
 6. Run `scripts/install-public-skills.sh` and verify the installed skill.
-7. Update every public-skill count in `README.md`, `docs/profiles.md`, and
-   `.github/workflows/validate.yml`.
-8. Run all checks, commit, push, and require green public CI.
+7. Run all checks, commit, push, and require green public CI.
 
 Example declaration:
 
@@ -128,11 +126,9 @@ keys. Codex ignores all three and hides a skill only when `agents/openai.yaml`
 sets `policy.allow_implicit_invocation: false`;
 `scripts/normalize-opencode-user-skills.rb` writes that file for every user-only
 skill. It also stops on a repeated frontmatter key, because Codex skips a skill
-whose frontmatter repeats a key. If an upstream public skill has the Claude field but cannot be edited to
-add OpenCode metadata, add its ID to `USER_INVOKED_SKILLS` in
-`scripts/normalize-opencode-user-skills.rb`. That list is strict: every listed
-skill must be installed, remain user-only upstream, and pass `--check` after
-normalization.
+whose frontmatter repeats a key. To make a skill user-only when its upstream
+copy lacks the Claude field, add its ID to `EXTERNAL_USER_INVOKED_SKILLS` in
+that script.
 
 ## Update Or Remove A Public Skill
 
@@ -140,7 +136,7 @@ For an update, review the upstream diff, replace only the exact `ref`, reinstall
 and run the same checks as a new skill.
 
 For removal, delete the declaration and any trust entry used only by that skill.
-Update all documented and CI counts. Dotagents owns public installation state;
+Dotagents owns public installation state;
 run the public installer after changing the manifest.
 
 ## Validation
