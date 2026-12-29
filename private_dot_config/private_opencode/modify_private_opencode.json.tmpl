@@ -1,12 +1,7 @@
-{{- /* Which skills are on belongs to this machine, so keep its skill rules, in both forms OpenCode reads. */ -}}
-{{- $settings := joinPath .chezmoi.homeDir ".config/opencode/opencode.json" -}}
-{{- $current := dict -}}
-{{- if stat $settings -}}{{- $current = include $settings | fromJsonc -}}{{- end -}}
-{
+{{ template "machine-settings.py" . }}
+
+settings = json.loads(r'''{
   "$schema": "https://opencode.ai/config.json",
-{{- with dig "permission" "skill" (dict) $current }}
-  "permission": { "skill": {{ . | toJson }} },
-{{- end }}
   "compaction": {
     "auto": true
   },
@@ -66,9 +61,6 @@
       "effect": "deny",
       "resource": "~/.agents/skills/*"
     }
-{{- range dig "permissions" (list) $current }}{{ if eq .action "skill" }},
-    {{ . | toJson }}
-{{- end }}{{ end }}
   ],
   "providers": {
     "openrouter": {
@@ -97,4 +89,7 @@
   "websearch": {
     "provider": "exa"
   }
-}
+}''')
+# Skill rules can also live in this list. The last match wins.
+settings["permissions"] += [rule for rule in live.get("permissions", []) if rule["action"] == "skill"]
+put(settings)
