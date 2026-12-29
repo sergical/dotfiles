@@ -154,8 +154,20 @@ jobs:
           status_output=$(chezmoi --config "$RUNNER_TEMP/chezmoi.toml" \
             --source "$GITHUB_WORKSPACE" --destination "$HOME" status --exclude=scripts)
           test -z "$status_output"
+
+          # Skills turned off on this machine stay off; other edits go back.
+          edit() { jq "$2" "$1" >"$RUNNER_TEMP/edited.json" && cp "$RUNNER_TEMP/edited.json" "$1"; }
+          edit "$HOME/.claude/settings.json" '.skillOverrides.demo = "off" | .model = "changed"'
+          edit "$HOME/.pi/agent/settings.json" '.skills = ["!demo"] | .theme = "changed"'
+          edit "$HOME/.config/opencode/opencode.json" '.permission = {skill: {demo: "deny"}, edit: "allow"}
+            | .permissions += [{action: "skill", effect: "deny", resource: "demo"}] | .model = "changed"'
           chezmoi --config "$RUNNER_TEMP/chezmoi.toml" \
-            --source "$GITHUB_WORKSPACE" --destination "$HOME" apply
+            --source "$GITHUB_WORKSPACE" --destination "$HOME" apply --force
+          jq -e '.skillOverrides.demo == "off" and .skillOverrides["code-review"] == "user-invocable-only"
+            and .model != "changed"' "$HOME/.claude/settings.json"
+          jq -e '.skills == ["!demo"] and .theme != "changed"' "$HOME/.pi/agent/settings.json"
+          jq -e '.permission == {skill: {demo: "deny"}} and .model != "changed"
+            and (.permissions | map(select(.action == "skill").resource) == ["demo"])' "$HOME/.config/opencode/opencode.json"
           status_output=$(chezmoi --config "$RUNNER_TEMP/chezmoi.toml" \
             --source "$GITHUB_WORKSPACE" --destination "$HOME" status)
           test -z "$status_output"

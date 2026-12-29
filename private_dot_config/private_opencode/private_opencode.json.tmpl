@@ -1,11 +1,11 @@
-{{- /* Skill rules live under "permission". They belong to this machine, so keep them. */ -}}
+{{- /* Which skills are on belongs to this machine, so keep its skill rules, in both forms OpenCode reads. */ -}}
 {{- $settings := joinPath .chezmoi.homeDir ".config/opencode/opencode.json" -}}
-{{- $permission := dict -}}
-{{- if stat $settings -}}{{- $permission = dig "permission" (dict) (include $settings | fromJson) -}}{{- end -}}
+{{- $current := dict -}}
+{{- if stat $settings -}}{{- $current = include $settings | fromJsonc -}}{{- end -}}
 {
   "$schema": "https://opencode.ai/config.json",
-{{- with $permission }}
-  "permission": {{ . | toJson }},
+{{- with dig "permission" "skill" (dict) $current }}
+  "permission": { "skill": {{ . | toJson }} },
 {{- end }}
   "compaction": {
     "auto": true
@@ -66,6 +66,9 @@
       "effect": "deny",
       "resource": "~/.agents/skills/*"
     }
+{{- range dig "permissions" (list) $current }}{{ if eq .action "skill" }},
+    {{ . | toJson }}
+{{- end }}{{ end }}
   ],
   "providers": {
     "openrouter": {
