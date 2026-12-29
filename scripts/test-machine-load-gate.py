@@ -46,7 +46,7 @@ for name, processes in (("blood build", BLOOD), ("flow check", FLOW)):
     assert not refused("cargo test", processes, 2), f"a running {name} must hold only one turn"
 for heavy in (". ./env.sh; blood build app.main | tail -1", '"$PWD/.toolchain/blood/bin/blood" test core/change', "/bin/sh checks/flow.sh out/app", "KEEP=1 checks/flow.sh", "mbx clippy"):
     assert refused(heavy, BLOOD, 1), f"must wait for a turn: {heavy}"
-for light in ("blood --version", "cat checks/flow.sh", "git commit -m 'blood build is faster'"):
+for light in ("blood --version", "sh -n checks/flow.sh", "git commit -m 'blood build is faster'"):
     assert not refused(light, BLOOD, 1), f"must not wait: {light}"
 script = "<<'EOF'\ncargo test\nEOF\n"
 assert not refused(f"cat > build.sh {script}", IDLE_CARGO, 1), "writing a script is not a heavy job"
