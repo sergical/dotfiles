@@ -48,7 +48,9 @@ HEAVY_COMMAND = re.compile(
     + r"|(?:" + RUNNER + r")?playwright\s+test\b"
     + r"|(?:" + RUNNER + r")?(?:next|vite)\s+build\b"
     + r"|go\s+(?:build|test|vet|install)\b"
-    + r"|cargo\s+(?:\+\S+\s+)?(?:build|test|check|clippy|run|nextest|tauri|install)\b"
+    + r"|(?:cargo|mbx)\s+(?:\+\S+\s+)?(?:build|test|check|clippy|run|nextest|tauri|install)\b"
+    + r"|(?:\S*/)?blood\s+(?:build|test|check|bench|lint)\b"
+    + r"|(?:(?:ba|z)?sh\s+)?(?:\S*/)?checks/flow\.sh\b"
     + r"|swift\s+(?:build|test)\b"
     + r"|" + RUNNER + r"(?:tests?|check|typecheck|type-check|build|verify|validate|ci|e2e)(?::[\w:-]+)?(?=[\s\'\")]|$)"
     + r")",
@@ -60,6 +62,8 @@ JOBS = (
     ("tests", re.compile(r"/vitest/vitest\.mjs|^node \(vitest\)|(?:^|/)go\s+test\b|(?:^|/)bun(?:\.exe)?\s+test\b|/jest/bin/jest|/playwright(?:-core)?/cli\.js\s+test\b|/@playwright/test/cli\.js\s+test\b")),
     ("type check", re.compile(r"(?:^|/)(?:tsc|tsgo)(?:\s|$)|/typescript/(?:bin|lib)/tsc\b")),
     ("build", re.compile(r"/next/dist/bin/next\s+build|/vite/bin/vite\.js\s+build|(?:^|/)go\s+(?:build|vet|install)\b|(?:^|/)(?:xcodebuild|swift-build)(?:\s|$)")),
+    ("blood build or test", re.compile(r"^(?:\S*/)?blood\s+(?:build|test|check|bench|lint)\b")),
+    ("full flow check", re.compile(r"^(?:\S*/)?(?:ba|z)?sh\s+(?:\S*/)?checks/flow\.sh\b")),
 )
 # The shell that an agent command runs in repeats the command text. Skip it.
 SHELL = re.compile(r"^\S*(?:zsh|bash|sh)\s+-")
@@ -159,8 +163,15 @@ def running_jobs():
             if pattern.search(command):
                 jobs.append((kind, age, command))
                 break
-    # One cargo command runs many rustc processes. Count the command once.
-    builds = {pid: job for pid, job in cargo.items() if job}
+    # One cargo command runs many rustc processes, and `cargo clippy` runs a
+    # `cargo check`. Count the command once.
+    builds = {}
+    for pid, job in cargo.items():
+        owner = parents[pid]
+        while owner in parents and not cargo.get(owner):
+            owner = parents[owner]
+        if job and not cargo.get(owner):
+            builds[pid] = job
     for pid, age in rustc.items():
         owner = pid
         while owner in parents and owner not in cargo:

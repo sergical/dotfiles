@@ -58,6 +58,10 @@ fi
 : ${VITEST_MIN_THREADS:=1} ${VITEST_MIN_FORKS:=1}
 export VITEST_MAX_WORKERS VITEST_MAX_THREADS VITEST_MAX_FORKS VITEST_MIN_THREADS VITEST_MIN_FORKS
 export CARGO_BUILD_JOBS GOMAXPROCS RAYON_NUM_THREADS
+# CUTS_WORKERS is for the crash check that Skill Studio's checks/flow.sh runs.
+: ${RUST_TEST_THREADS:=$MACHINE_JOB_WORKERS} ${CUTS_WORKERS:=$MACHINE_JOB_WORKERS}
+: ${BLOOD_JOBS:=$MACHINE_JOB_WORKERS} ${BLOOD_THREADS:=$MACHINE_JOB_WORKERS}
+export RUST_TEST_THREADS CUTS_WORKERS BLOOD_JOBS BLOOD_THREADS
 # <<< machine job limits <<<
 # >>> agent shell >>>
 # Managed by chezmoi (modify_dot_zshenv.tmpl). Edit the source, not this block.

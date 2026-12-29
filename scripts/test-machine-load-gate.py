@@ -37,6 +37,17 @@ def refused(command, processes, slots):
 
 assert refused("cargo test", IDLE_CARGO, 1), "a cargo test behind mbx must hold a turn"
 assert not refused("cargo test", COMPILING_CARGO, 2), "one cargo build must hold one turn"
+clippy = "10 1 01:00 /t/bin/cargo-clippy clippy --workspace\n11 10 01:00 /t/bin/cargo check --workspace\n"
+assert refused("cargo test", clippy, 1) and not refused("cargo test", clippy, 2), "one clippy must hold one turn"
+BLOOD = "20 1 00:30 blood build app.main -o out/app\n"
+FLOW = "30 1 05:00 /bin/zsh -c sh checks/flow.sh out/app\n31 30 05:00 sh checks/flow.sh out/app\n"
+for name, processes in (("blood build", BLOOD), ("flow check", FLOW)):
+    assert refused("cargo test", processes, 1), f"a running {name} must hold a turn"
+    assert not refused("cargo test", processes, 2), f"a running {name} must hold only one turn"
+for heavy in (". ./env.sh; blood build app.main | tail -1", ".toolchain/blood/bin/blood test core/change", "sh checks/flow.sh out/app", "KEEP=1 checks/flow.sh", "mbx clippy"):
+    assert refused(heavy, BLOOD, 1), f"must wait for a turn: {heavy}"
+for light in ("blood --version", "cat checks/flow.sh", "git commit -m 'blood build is faster'"):
+    assert not refused(light, BLOOD, 1), f"must not wait: {light}"
 script = "<<'EOF'\ncargo test\nEOF\n"
 assert not refused(f"cat > build.sh {script}", IDLE_CARGO, 1), "writing a script is not a heavy job"
 assert refused(f"bash{script}", IDLE_CARGO, 1), "a script piped to a shell is a heavy job"
