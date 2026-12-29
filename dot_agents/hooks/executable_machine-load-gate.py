@@ -27,7 +27,8 @@ CORES = os.cpu_count() or 4
 SLOTS = int(os.environ.get("MACHINE_LOAD_GATE_SLOTS") or max(2, CORES // 4))
 MAX_WAIT = int(os.environ.get("MACHINE_LOAD_GATE_WAIT") or 240)
 OFFLOAD = os.path.expanduser(os.environ.get("MACHINE_LOAD_GATE_OFFLOAD") or "~/.local/bin/offload")
-OFFLOAD_WAIT = 8
+# Longer than RESERVATION_AGE, so a job that just started is not counted twice.
+OFFLOAD_WAIT = int(os.environ.get("MACHINE_LOAD_GATE_OFFLOAD_WAIT") or 16)
 POLL = 4
 # A job older than this is a watcher or is stuck. It must not hold a turn forever.
 MAX_JOB_AGE = 30 * 60
@@ -64,6 +65,10 @@ HEAVY_COMMAND = re.compile(
 CARGO_COMMAND = re.compile(
     START + r"(?:cargo|mbx)\s+(?:\+\S+\s+)?(?:build|test|check|clippy|nextest)\b", re.MULTILINE
 )
+
+# The quoted command of `offload` runs on the build server, not here.
+OFFLOADED = re.compile(r"(?<![\w-])offload\s+(?:'[^']*'|\"[^\"]*\")")
+CHANGE_FOLDER = re.compile(r"(?:^|[\s'\"])cd\s+(?:'([^']+)'|\"([^\"]+)\"|([^\s;&|'\"]+))")
 
 # The one process that stands for each running job, as `ps` shows it.
 JOBS = (
@@ -234,9 +239,9 @@ def can_offload(command, folder):
     """`offload` is installed and accepts the repo that the command runs in."""
     if not CARGO_COMMAND.search(command) or not os.access(OFFLOAD, os.X_OK):
         return False
-    start = re.match(r"\s*cd\s+([^\s;&|'\"$]+)", command)
-    if start:
-        folder = os.path.join(folder or "", os.path.expanduser(start.group(1)))
+    change = CHANGE_FOLDER.search(command[:CARGO_COMMAND.search(command).end()])
+    if change:
+        folder = os.path.join(folder or "", os.path.expanduser(next(filter(None, change.groups()))))
     try:
         return subprocess.run([OFFLOAD, "--check"], cwd=folder or None, capture_output=True, timeout=10).returncode == 0
     except OSError:
@@ -277,7 +282,7 @@ def refuse(jobs, cursor, waited, offload):
 
 def main():
     payload = json.load(sys.stdin)
-    command = without_file_text(command_of(payload))
+    command = OFFLOADED.sub("offload", without_file_text(command_of(payload)))
     if not HEAVY_COMMAND.search(command):
         return
     os.makedirs(STATE, exist_ok=True)
@@ -288,10 +293,10 @@ def main():
         jobs = take_turn()
         if jobs is None:
             return
-        if time.time() + POLL > deadline:
+        if time.time() >= deadline:
             refuse(jobs, payload.get("hook_event_name") == "beforeShellExecution", wait, offload)
             return
-        time.sleep(POLL)
+        time.sleep(min(POLL, max(0, deadline - time.time())))
 
 
 if __name__ == "__main__":

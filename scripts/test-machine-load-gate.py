@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 HOOK = Path(__file__).parent.parent / "dot_agents/hooks/executable_machine-load-gate.py"
@@ -16,7 +17,7 @@ COMPILING_CARGO = IDLE_CARGO + "".join(
 )
 
 
-def answer(command, processes, slots, offload="/nowhere"):
+def answer(command, processes, slots, offload="/nowhere", wait="0"):
     with tempfile.TemporaryDirectory() as tmp:
         ps = Path(tmp, "ps")
         ps.write_text(f"#!/bin/sh\ncat <<'PS'\n{processes}PS\n")
@@ -26,12 +27,13 @@ def answer(command, processes, slots, offload="/nowhere"):
             "PATH": f"{tmp}:{os.environ['PATH']}",
             "XDG_CACHE_HOME": tmp,
             "MACHINE_LOAD_GATE_SLOTS": str(slots),
-            "MACHINE_LOAD_GATE_WAIT": "0",
+            "MACHINE_LOAD_GATE_WAIT": wait,
+            "MACHINE_LOAD_GATE_OFFLOAD_WAIT": "0",
             "MACHINE_LOAD_GATE_OFFLOAD": offload,
         }
         result = subprocess.run(
             ["python3", "-I", str(HOOK)], input=json.dumps({"tool_input": {"command": command}}),
-            env=env, capture_output=True, text=True, check=True,
+            env=env, capture_output=True, text=True, check=True, timeout=8,
         )
     return result.stdout
 
@@ -65,12 +67,19 @@ for heavy in ("$(cargo test)", "$(pnpm build)", "`cargo test`"):
         assert refused(report, IDLE_CARGO, 1), f"an unquoted heredoc runs its commands: {report}"
 plain = "cat > notes.md <<EOF\ncargo test\nToday: $(date)\nRun \\`cargo test\\` or \\$(pnpm build)\nEOF\n"
 assert not refused(plain, IDLE_CARGO, 1), "plain and escaped text in an unquoted heredoc is not a command"
-for accepts, command, expected in (
-    ("true", "cargo test -p core", True),
-    ("true", "pnpm test", False),
-    ("false", "cargo test -p core", False),
-):
-    offered = "build server" in answer(command, IDLE_CARGO, 1, f"/usr/bin/{accepts}")
-    assert offered == expected, f"offload that says {accepts}, for {command}: offered is {offered}"
-assert not refused("offload 'cargo test -p core'", IDLE_CARGO, 1), "a job on the build server needs no turn here"
+with tempfile.TemporaryDirectory() as folder:
+    # This `offload` accepts only the folder `ours`.
+    ours = Path(folder, "our repo")
+    ours.mkdir()
+    offload = Path(folder, "offload")
+    offload.write_text('#!/bin/sh\ncase $PWD in */"our repo") exit 0 ;; esac\nexit 1\n')
+    offload.chmod(0o755)
+    for command in (f"cd '{ours}' && cargo test", f"""bash -lc 'cd "{ours}" && cargo test'"""):
+        started = time.time()
+        assert "build server" in answer(command, IDLE_CARGO, 1, offload, wait="600"), f"must offer the build server: {command}"
+        assert time.time() - started < 5, "a job for the build server must not wait for the long limit"
+    for command in (f"cd '{ours}' && pnpm test", "cd / && cargo test"):
+        assert "build server" not in answer(command, IDLE_CARGO, 1, offload), f"must not offer the build server: {command}"
+assert not refused("offload 'cargo check && cargo test'", IDLE_CARGO, 1), "a job on the build server needs no turn here"
+assert refused("offload 'cargo check' && cargo test", IDLE_CARGO, 1), "a local job after it does"
 print("Load gate checks pass.")
