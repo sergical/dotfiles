@@ -1,0 +1,43 @@
+#!/bin/sh
+# Warns when fseventsd, the macOS service that tracks file changes, holds too
+# much memory. It can leak: it reached 47 GB on one Mac in five days. Only a
+# restart of the service frees it, and that needs the user's password.
+set -eu
+
+LIMIT_MB=${FSEVENTSD_WATCH_LIMIT_MB:-2048}
+STATE=$HOME/.local/state/fseventsd-watch
+alerted="$STATE/alerted-mb"
+
+# top counts compressed and swapped memory, where a leak ends up. ps does not.
+mb=$(top -l 1 -stats command,mem | awk '$1 == "fseventsd" {
+  size = $2 + 0
+  if ($2 ~ /G/) size *= 1024
+  else if ($2 ~ /K/) size /= 1024
+  else if ($2 ~ /B/) size = 0
+  printf "%d", size
+  exit
+}')
+if [ -z "$mb" ]; then
+  echo "$(date '+%F %T') fseventsd not found in top" >&2
+  exit 1
+fi
+echo "$(date '+%F %T') fseventsd ${mb} MB"
+
+mkdir -p "$STATE"
+if [ "$mb" -lt "$LIMIT_MB" ]; then
+  rm -f "$alerted"
+  exit 0
+fi
+
+# Warn again only each time the size doubles.
+last=$(cat "$alerted" 2>/dev/null || echo 0)
+[ "$mb" -ge $((last * 2)) ] || exit 0
+
+size=$(awk "BEGIN { printf \"%.1f\", $mb / 1024 }")
+osascript -e 'on run argv' \
+  -e 'display notification (item 1 of argv) with title (item 2 of argv)' \
+  -e 'end run' \
+  "When no agents are running: sudo killall fseventsd, then restart T3 Code." \
+  "fseventsd is using $size GB of memory"
+echo "$mb" >"$alerted"
+echo "$(date '+%F %T') warned at ${mb} MB"
