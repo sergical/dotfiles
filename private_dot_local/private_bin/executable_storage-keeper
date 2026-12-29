@@ -52,11 +52,12 @@ Agents leave these things behind, and no tool removes them:
 12. On personal Macs, Time Machine's own snapshots on this disk. A snapshot keeps
     every file deleted since, so agents' old build files stay on the disk and no
     cleanup above frees anything. Snapshots go only under the floor, and only
-    the ones older than the last finished backup, which holds the same files.
-    macOS removes them too, after a day or when it decides that space is short.
+    the ones older than the last finished backup. A file that was made and
+    deleted between two backups goes with them. macOS removes them too, after a
+    day or when it decides that space is short.
 
-This script removes those, and only those. Each one is rebuilt or downloaded
-again when needed. It never removes unmerged work, uncommitted files, git
+This script removes those, and only those. All but the snapshots are rebuilt or
+downloaded again when needed. It never removes unmerged work, uncommitted files, git
 data, or anything in Movies, Documents, Downloads or iCloud. mbx manages the Rust
 build cache.
 
@@ -845,6 +846,12 @@ def snapshots_needed(snapshots):
 
 
 def remove_backed_up_snapshots():
+    """Removes snapshots older than the last finished backup.
+
+    The backup holds the files as they were when it started. A file that was made
+    and deleted between two backups was only in a snapshot, and it goes too: the
+    owner chose the free space over that.
+    """
     volume = plistlib.loads(run("diskutil", "info", "-plist", "/System/Volumes/Data").encode())["DeviceIdentifier"]
     listed = plistlib.loads(run("diskutil", "apfs", "listSnapshots", "-plist", volume).encode())["Snapshots"]
     # The ID grows with each snapshot, so it gives their order when the clock or time zone changes.
