@@ -68,7 +68,7 @@ CARGO_COMMAND = re.compile(
 
 # The quoted command of `offload` runs on the build server, not here.
 OFFLOADED = re.compile(r"(?<![\w-])offload\s+(?:'[^']*'|\"[^\"]*\")")
-CHANGE_FOLDER = re.compile(r"(?:^|[\s'\"])cd\s+(?:'([^']+)'|\"([^\"]+)\"|([^\s;&|'\"]+))")
+CHANGE_FOLDER = re.compile(r"(?:^|[\s'\"(;&])cd\s+(?:'([^']+)'|\"([^\"]+)\"|([^\s;&|'\"]+))")
 
 # The one process that stands for each running job, as `ps` shows it.
 JOBS = (
@@ -241,7 +241,7 @@ def can_offload(command, folder):
         return False
     change = CHANGE_FOLDER.search(command[:CARGO_COMMAND.search(command).end()])
     if change:
-        folder = os.path.join(folder or "", os.path.expanduser(next(filter(None, change.groups()))))
+        folder = os.path.join(folder or "", os.path.expandvars(os.path.expanduser(next(filter(None, change.groups())))))
     try:
         return subprocess.run([OFFLOAD, "--check"], cwd=folder or None, capture_output=True, timeout=10).returncode == 0
     except OSError:

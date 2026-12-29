@@ -74,7 +74,8 @@ with tempfile.TemporaryDirectory() as folder:
     offload = Path(folder, "offload")
     offload.write_text('#!/bin/sh\ncase $PWD in */"our repo") exit 0 ;; esac\nexit 1\n')
     offload.chmod(0o755)
-    for command in (f"cd '{ours}' && cargo test", f"""bash -lc 'cd "{ours}" && cargo test'"""):
+    os.environ["OURS"] = str(ours)
+    for command in (f"cd '{ours}' && cargo test", f"""bash -lc 'cd "{ours}" && cargo test'""", '(cd "$OURS" && cargo test)'):
         started = time.time()
         assert "build server" in answer(command, IDLE_CARGO, 1, offload, wait="600"), f"must offer the build server: {command}"
         assert time.time() - started < 5, "a job for the build server must not wait for the long limit"
