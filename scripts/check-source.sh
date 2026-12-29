@@ -48,6 +48,7 @@ while IFS= read -r source_path; do
     private_dot_local/private_bin/executable_skill-inventory|private_dot_local/private_bin/executable_t3-fork-sync) ;;
     private_dot_local/private_bin/executable_t3-fork-install-pending|private_Library/LaunchAgents/local.t3-fork-sync.plist.tmpl) ;;
     private_dot_local/private_bin/executable_storage-keeper|private_Library/LaunchAgents/local.storage-keeper.plist.tmpl) ;;
+    private_dot_local/private_bin/executable_fseventsd-watch|private_Library/LaunchAgents/local.fseventsd-watch.plist.tmpl) ;;
     private_dot_local/private_bin/symlink_rex.tmpl) ;;
     private_dot_aws/private_config.tmpl) ;;
     private_dot_claude/modify_private_settings.json.tmpl|private_dot_claude/CLAUDE.md) ;;
