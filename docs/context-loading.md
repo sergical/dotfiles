@@ -33,8 +33,9 @@ model-visible there unless filtered via `skills.json`.
 Claude loads managed instructions when present, user
 `~/.claude/CLAUDE.md`, then project instructions from ancestors down to the
 working directory. Project sources include `CLAUDE.md`, `CLAUDE.local.md`,
-`.claude/CLAUDE.md`, applicable `.claude/rules/*.md`, and the repository's
-auto-memory prefix. Imports inside loaded instruction files are expanded.
+`.claude/CLAUDE.md` and applicable `.claude/rules/*.md`. Auto memory is off on
+every machine, because only Claude reads it, only in the folder and on the
+machine that wrote it. Imports inside loaded instruction files are expanded.
 Descendant instructions and path-scoped rules may load later when Claude reads
 files in their scope.
 

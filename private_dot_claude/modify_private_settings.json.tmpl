@@ -3,6 +3,7 @@
 settings = json.loads(r'''{
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
   "skillListingBudgetFraction": 0.025,
+  "cleanupPeriodDays": 190,
   "attribution": {
     "commit": "Co-authored-by: Claude <claude@anthropic.com>",
     "pr": "",
@@ -13,9 +14,7 @@ settings = json.loads(r'''{
     "deny": ["Bash(git clean:*)"],
     "defaultMode": "auto"
   },
-{{- if not (dig "profile_personal" false .) }}
   "autoMemoryEnabled": false,
-{{- end }}
   "model": "claude-opus-5-5",
   "skillOverrides": {
 {{- if dig "profile_personal" false . }}
