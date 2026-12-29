@@ -49,8 +49,8 @@ HEAVY_COMMAND = re.compile(
     + r"|(?:" + RUNNER + r")?(?:next|vite)\s+build\b"
     + r"|go\s+(?:build|test|vet|install)\b"
     + r"|(?:cargo|mbx)\s+(?:\+\S+\s+)?(?:build|test|check|clippy|run|nextest|tauri|install)\b"
-    + r"|(?:\S*/)?blood\s+(?:build|test|check|bench|lint)\b"
-    + r"|(?:(?:ba|z)?sh\s+)?(?:\S*/)?checks/flow\.sh\b"
+    + r"|(?:\S*/)?blood[\'\"]?\s+(?:build|test|check|bench|lint)\b"
+    + r"|(?:(?:\S*/)?(?:ba|z)?sh\s+(?:-\w+\s+)*)?(?:\S*/)?checks/flow\.sh\b"
     + r"|swift\s+(?:build|test)\b"
     + r"|" + RUNNER + r"(?:tests?|check|typecheck|type-check|build|verify|validate|ci|e2e)(?::[\w:-]+)?(?=[\s\'\")]|$)"
     + r")",

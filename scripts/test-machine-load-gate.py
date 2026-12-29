@@ -44,7 +44,7 @@ FLOW = "30 1 05:00 /bin/zsh -c sh checks/flow.sh out/app\n31 30 05:00 sh checks/
 for name, processes in (("blood build", BLOOD), ("flow check", FLOW)):
     assert refused("cargo test", processes, 1), f"a running {name} must hold a turn"
     assert not refused("cargo test", processes, 2), f"a running {name} must hold only one turn"
-for heavy in (". ./env.sh; blood build app.main | tail -1", ".toolchain/blood/bin/blood test core/change", "sh checks/flow.sh out/app", "KEEP=1 checks/flow.sh", "mbx clippy"):
+for heavy in (". ./env.sh; blood build app.main | tail -1", '"$PWD/.toolchain/blood/bin/blood" test core/change', "/bin/sh checks/flow.sh out/app", "KEEP=1 checks/flow.sh", "mbx clippy"):
     assert refused(heavy, BLOOD, 1), f"must wait for a turn: {heavy}"
 for light in ("blood --version", "cat checks/flow.sh", "git commit -m 'blood build is faster'"):
     assert not refused(light, BLOOD, 1), f"must not wait: {light}"
