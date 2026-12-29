@@ -27,7 +27,7 @@ while IFS= read -r source_path; do
   [ -e "$source_path" ] || continue
   case "$source_path" in
     .chezmoi.toml.tmpl|.chezmoiexternal.toml|.chezmoiignore.tmpl|.gitignore|AGENTS.md|CLAUDE.md|LICENSE|README.md|SECURITY.md|package.json|package-lock.json) ;;
-    .chezmoitemplates/shared-agent-guidance.md) ;;
+    .chezmoitemplates/shared-agent-guidance.md|.chezmoitemplates/machine-settings.py) ;;
     .github/workflows/validate.yml|.githooks/pre-commit|.githooks/prepare-commit-msg|.githooks/post-merge) ;;
     run_onchange_after_set-git-hooks.sh.tmpl) ;;
     docs/agent-routing.md|docs/architecture.md|docs/context-loading.md|docs/profiles.md|docs/security.md|docs/skills.md) ;;
@@ -50,7 +50,7 @@ while IFS= read -r source_path; do
     private_dot_local/private_bin/executable_storage-keeper|private_Library/LaunchAgents/local.storage-keeper.plist.tmpl) ;;
     private_dot_local/private_bin/symlink_rex.tmpl) ;;
     private_dot_aws/private_config.tmpl) ;;
-    private_dot_claude/private_settings.json.tmpl|private_dot_claude/CLAUDE.md) ;;
+    private_dot_claude/modify_private_settings.json.tmpl|private_dot_claude/CLAUDE.md) ;;
     private_dot_claude/bin/executable_ccstatusline-autocompact) ;;
     private_dot_config/ccstatusline/settings.json) ;;
     private_dot_config/private_cmux/private_cmux.json) ;;
@@ -58,9 +58,9 @@ while IFS= read -r source_path; do
     private_dot_config/private_gh/private_config.yml) ;;
     private_dot_config/private_git/ignore) ;;
     private_dot_config/private_opencode/symlink_AGENTS.md) ;;
-    private_dot_config/private_opencode/private_opencode.json.tmpl|private_dot_config/private_opencode/private_cli.json) ;;
+    private_dot_config/private_opencode/modify_private_opencode.json.tmpl|private_dot_config/private_opencode/private_cli.json) ;;
     private_dot_config/private_opencode/agents/plan.md) ;;
-    private_dot_pi/agent/settings.json.tmpl|private_dot_pi/agent/symlink_AGENTS.md) ;;
+    private_dot_pi/agent/modify_settings.json.tmpl|private_dot_pi/agent/symlink_AGENTS.md) ;;
     private_Library/private_Application\ Support/private_Cursor/private_User/keybindings.json) ;;
     private_Library/private_Application\ Support/private_Cursor/private_User/settings.json) ;;
     *) rejected_paths="${rejected_paths}${rejected_paths:+

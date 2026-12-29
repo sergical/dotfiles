@@ -34,10 +34,10 @@ required = [
     "dot_codex/hooks.json.tmpl",
     "dot_codex/modify_private_config.toml",
     "private_dot_claude/CLAUDE.md",
-    "private_dot_claude/private_settings.json.tmpl",
+    "private_dot_claude/modify_private_settings.json.tmpl",
     "private_dot_config/private_opencode/agents/plan.md",
     "private_dot_config/private_opencode/symlink_AGENTS.md",
-    "private_dot_pi/agent/settings.json.tmpl",
+    "private_dot_pi/agent/modify_settings.json.tmpl",
     "private_dot_pi/agent/symlink_AGENTS.md",
 ]
 missing = [path for path in required if not (root / path).is_file()]
