@@ -1,5 +1,12 @@
+{{- /* Skill rules live under "permission". They belong to this machine, so keep them. */ -}}
+{{- $settings := joinPath .chezmoi.homeDir ".config/opencode/opencode.json" -}}
+{{- $permission := dict -}}
+{{- if stat $settings -}}{{- $permission = dig "permission" (dict) (include $settings | fromJson) -}}{{- end -}}
 {
   "$schema": "https://opencode.ai/config.json",
+{{- with $permission }}
+  "permission": {{ . | toJson }},
+{{- end }}
   "compaction": {
     "auto": true
   },
