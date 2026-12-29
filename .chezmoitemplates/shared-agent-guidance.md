@@ -23,14 +23,10 @@ prose". */ -}}
 the obvious?". */ -}}
 - Decide anything you can check or undo yourself, then say what you chose and
   why. Ask me only for what only I know or must decide.
-{{/* why: the user reads the whole reply first, then wants to see why the
-agent asked, to change the rule or habit that asks too often (this thread,
-2026-11-18). Replaces "start the reply with Needs you:". On 2026-11-19 the
-user found "which rule made me ask" redundant: it quoted the same rule every
-time. What the agent tried first shows whether it asked too early, and a
-pick lets the user answer with one word. Later the same day: the section
-must work without the rest of the reply, because "say yes to the brief"
-forced the user to hunt for the brief. */ -}}
+{{/* why: the user wants to see why the agent asked, to fix a rule that asks too
+often (2026-11-18). Do not add back "which rule made me ask": it quoted the same
+rule every time. A pick lets the user answer with one word. The section stands
+alone because "say yes to the brief" made the user hunt for the brief. */ -}}
 - When I must act, end the reply with a section `Needed from you and why`
   that I can act on without reading the rest. Give the decision in one line,
   show the exact text or change it is about, say only the checks that bear
@@ -57,6 +53,11 @@ this if that count barely changes, or after a bad merge that mattered. */ -}}
 need the user's login (uncommitted edit in the chezmoi source, 2026-11-20). */ -}}
 - For a site that needs my login, use my default browser, in the window or
   profile signed in to the right account, work or personal.
+{{/* why: one flagged slide was fixed and the same fault stayed on others. */ -}}
+- When I point out one fault, fix every case of it in the work.
+{{/* why: duplicate PRs and issues, and replies the user wanted to write. */ -}}
+- Search open and closed PRs and issues before you open one. In repos my team
+  does not own, I write the replies to maintainers: send me the comment's link.
 
 # Skills
 
@@ -111,6 +112,8 @@ waits, and covers what no check can see. */ -}}
 No correction since, so the rule may be working. The detail is in the
 dev-servers skill. */ -}}
 - Never type into a Rex block or terminal that you did not start.
+{{/* why: asked for one subfolder, it deleted the whole ignored build folder. */ -}}
+- Never run `git clean -X` or `-x` in a folder Git ignores. Delete by exact path.
 {{/* why: a machine file edited in place is overwritten by the next chezmoi
 apply, and the change is lost without an error. */ -}}
 - Change machine config only in the dotfiles source. Read
