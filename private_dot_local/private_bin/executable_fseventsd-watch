@@ -1,43 +1,54 @@
 #!/bin/sh
-# Warns when fseventsd, the macOS service that tracks file changes, holds too
-# much memory. It can leak: it reached 47 GB on one Mac in five days. Only a
-# restart of the service frees it, and that needs the user's password.
+# Warns when fseventsd, the macOS service that tracks file changes, is close to
+# leaking memory or already leaks. After about 8.4 million cleanup passes it
+# stops freeing old events, and it grew to 47 GB on one Mac in five days. Only a
+# restart of the service resets it, and that needs the user's password.
+# Cause: https://github.com/anthropics/claude-code/issues/98769#issuecomment-8182260956
 set -eu
 
 LIMIT_MB=${FSEVENTSD_WATCH_LIMIT_MB:-2048}
+# macOS hides the count of passes. Context switches rise with it: on one Mac the
+# leak began at 120 to 164 million.
+LIMIT_SWITCHES_M=${FSEVENTSD_WATCH_LIMIT_SWITCHES_M:-80}
 STATE=$HOME/.local/state/fseventsd-watch
-alerted="$STATE/alerted-mb"
 
 # top counts compressed and swapped memory, where a leak ends up. ps does not.
-mb=$(top -l 1 -stats command,mem | awk '$1 == "fseventsd" {
+reading=$(top -l 1 -stats command,mem,csw | awk '$1 == "fseventsd" {
   size = $2 + 0
   if ($2 ~ /G/) size *= 1024
   else if ($2 ~ /K/) size /= 1024
   else if ($2 ~ /B/) size = 0
-  printf "%d", size
+  printf "%d %d", size, $3 / 1000000
   exit
 }')
-if [ -z "$mb" ]; then
+if [ -z "$reading" ]; then
   echo "$(date '+%F %T') fseventsd not found in top" >&2
   exit 1
 fi
-echo "$(date '+%F %T') fseventsd ${mb} MB"
+mb=${reading% *}
+switches_m=${reading#* }
+echo "$(date '+%F %T') fseventsd ${mb} MB, ${switches_m} million context switches"
 
 mkdir -p "$STATE"
-if [ "$mb" -lt "$LIMIT_MB" ]; then
-  rm -f "$alerted"
-  exit 0
-fi
 
-# Warn again only each time the size doubles.
-last=$(cat "$alerted" 2>/dev/null || echo 0)
-[ "$mb" -ge $((last * 2)) ] || exit 0
+# warn <state file> <value> <limit> <title>: notifies at the limit, then again
+# each time the value doubles. A value under the limit starts over.
+warn() {
+  if [ "$2" -lt "$3" ]; then
+    rm -f "$STATE/$1"
+    return
+  fi
+  last=$(cat "$STATE/$1" 2>/dev/null || echo 0)
+  [ "$2" -ge $((last * 2)) ] || return 0
+  osascript -e 'on run argv' \
+    -e 'display notification (item 1 of argv) with title (item 2 of argv)' \
+    -e 'end run' \
+    "Quit Docker, dev servers and agents. Run: sudo killall fseventsd. Then restart T3 Code." \
+    "$4"
+  echo "$2" >"$STATE/$1"
+  echo "$(date '+%F %T') warned: $4"
+}
 
 size=$(awk "BEGIN { printf \"%.1f\", $mb / 1024 }")
-osascript -e 'on run argv' \
-  -e 'display notification (item 1 of argv) with title (item 2 of argv)' \
-  -e 'end run' \
-  "When no agents are running: sudo killall fseventsd, then restart T3 Code." \
-  "fseventsd is using $size GB of memory"
-echo "$mb" >"$alerted"
-echo "$(date '+%F %T') warned at ${mb} MB"
+warn alerted-mb "$mb" "$LIMIT_MB" "fseventsd is using $size GB of memory"
+warn alerted-switches-m "$switches_m" "$LIMIT_SWITCHES_M" "fseventsd may start leaking memory soon"
