@@ -18,6 +18,7 @@ The hook never blocks on its own errors: if it fails, the command runs.
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -68,7 +69,7 @@ CARGO_COMMAND = re.compile(
 
 # The quoted command of `offload` runs on the build server, not here.
 OFFLOADED = re.compile(r"(?<![\w-])offload\s+(?:'[^']*'|\"[^\"]*\")")
-CHANGE_FOLDER = re.compile(r"(?:^|[\s'\"(;&])cd\s+(?:'([^']+)'|\"([^\"]+)\"|([^\s;&|'\"]+))")
+CHANGE_FOLDER = re.compile(r"(?:^|[\s'\"(;&])cd\s+((?:'[^']*'|\"[^\"]*\"|\\.|[^\s;&|'\"\\])+)")
 
 # The one process that stands for each running job, as `ps` shows it.
 JOBS = (
@@ -236,12 +237,13 @@ def describe(jobs):
 
 
 def can_offload(command, folder):
-    """`offload` is installed and accepts the repo that the command runs in."""
-    if not CARGO_COMMAND.search(command) or not os.access(OFFLOAD, os.X_OK):
+    """`offload` accepts the repo, and Cargo runs every heavy part of the command."""
+    heavy = [part.start() for part in HEAVY_COMMAND.finditer(command)]
+    if not all(CARGO_COMMAND.match(command, start) for start in heavy) or not os.access(OFFLOAD, os.X_OK):
         return False
     change = CHANGE_FOLDER.search(command[:CARGO_COMMAND.search(command).end()])
     if change:
-        folder = os.path.join(folder or "", os.path.expandvars(os.path.expanduser(next(filter(None, change.groups())))))
+        folder = os.path.join(folder or "", os.path.expandvars(os.path.expanduser("".join(shlex.split(change.group(1))))))
     try:
         return subprocess.run([OFFLOAD, "--check"], cwd=folder or None, capture_output=True, timeout=10).returncode == 0
     except OSError:
