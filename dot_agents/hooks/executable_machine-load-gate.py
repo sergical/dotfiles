@@ -50,7 +50,7 @@ RUNNER = r"(?:pnpm|npm|yarn|bun|vp)(?:\s+(?:run|exec|-s|--silent|-r|-w|(?:--filt
 HEAVY_COMMAND = re.compile(
     START
     + r"(?:"
-    + r"(?:" + RUNNER + r")?(?:\S*/)?(?:vitest|jest|tsc|tsgo|turbo|nx|xcodebuild)(?=[\s\'\")]|$)"
+    + r"(?:" + RUNNER + r")?(?:\S*/)?(?:vitest|jest|tsc|tsgo|turbo|nx|xcodebuild)(?=[\s\'\");&|]|$)"
     + r"|(?:" + RUNNER + r")?playwright\s+test\b"
     + r"|(?:" + RUNNER + r")?(?:next|vite)\s+build\b"
     + r"|go\s+(?:build|test|vet|install)\b"
@@ -58,7 +58,7 @@ HEAVY_COMMAND = re.compile(
     + r"|(?:\S*/)?blood[\'\"]?\s+(?:build|test|check|bench|lint)\b"
     + r"|(?:(?:\S*/)?(?:ba|z)?sh\s+)?(?:\S*/)?checks/flow\.sh\b"
     + r"|swift\s+(?:build|test)\b"
-    + r"|" + RUNNER + r"(?:tests?|check|typecheck|type-check|build|verify|validate|ci|e2e)(?::[\w:-]+)?(?=[\s\'\")]|$)"
+    + r"|" + RUNNER + r"(?:tests?|check|typecheck|type-check|build|verify|validate|ci|e2e)(?::[\w:-]+)?(?=[\s\'\");&|]|$)"
     + r")",
     re.MULTILINE,
 )

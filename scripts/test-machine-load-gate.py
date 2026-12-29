@@ -51,7 +51,7 @@ FLOW = "30 1 05:00 /bin/zsh -c sh checks/flow.sh out/app\n31 30 05:00 sh checks/
 for name, processes in (("blood build", BLOOD), ("flow check", FLOW)):
     assert refused("cargo test", processes, 1), f"a running {name} must hold a turn"
     assert not refused("cargo test", processes, 2), f"a running {name} must hold only one turn"
-for heavy in (". ./env.sh; blood build app.main | tail -1", '"$PWD/.toolchain/blood/bin/blood" test core/change', "/bin/sh checks/flow.sh out/app", "KEEP=1 checks/flow.sh", "mbx clippy"):
+for heavy in (". ./env.sh; blood build app.main | tail -1", '"$PWD/.toolchain/blood/bin/blood" test core/change', "/bin/sh checks/flow.sh out/app", "KEEP=1 checks/flow.sh", "mbx clippy", "pnpm test; git status"):
     assert refused(heavy, BLOOD, 1), f"must wait for a turn: {heavy}"
 for light in ("blood --version", "sh -n checks/flow.sh", "git commit -m 'blood build is faster'"):
     assert not refused(light, BLOOD, 1), f"must not wait: {light}"
@@ -79,7 +79,7 @@ with tempfile.TemporaryDirectory() as folder:
         started = time.time()
         assert "build server" in answer(command, IDLE_CARGO, 1, offload, wait="600"), f"must offer the build server: {command}"
         assert time.time() - started < 5, "a job for the build server must not wait for the long limit"
-    for command in (f"cd '{ours}' && pnpm test", f"cd '{ours}' && pnpm test && cargo check", "cd / && cargo test"):
+    for command in (f"cd '{ours}' && pnpm test", f"cd '{ours}' && pnpm test; cargo check", "cd / && cargo test"):
         assert "build server" not in answer(command, IDLE_CARGO, 1, offload), f"must not offer the build server: {command}"
 assert not refused("offload 'cargo check && cargo test'", IDLE_CARGO, 1), "a job on the build server needs no turn here"
 assert refused("offload 'cargo check' && cargo test", IDLE_CARGO, 1), "a local job after it does"
