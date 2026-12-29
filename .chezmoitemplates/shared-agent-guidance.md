@@ -74,6 +74,11 @@ worry about things that might happen in 0.001 percent of instances"
 read; the skill has the detail. */ -}}
 - Test normal use, not rare cases. Before you write, change or review a
   test, or brief an agent that will, read the `testing` skill.
+{{/* why: on 2026-12-29 an agent waited 5 minutes to check that a startup job
+ran a command a second time. The user asked what would change if it failed;
+nothing would. */ -}}
+- Before any check, one-off ones too, name what you would do differently if it
+  failed. If nothing, skip it.
 
 # Keeping what you learn
 
