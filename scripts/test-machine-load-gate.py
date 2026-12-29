@@ -16,7 +16,7 @@ COMPILING_CARGO = IDLE_CARGO + "".join(
 )
 
 
-def refused(command, processes, slots):
+def answer(command, processes, slots, offload="/nowhere"):
     with tempfile.TemporaryDirectory() as tmp:
         ps = Path(tmp, "ps")
         ps.write_text(f"#!/bin/sh\ncat <<'PS'\n{processes}PS\n")
@@ -27,12 +27,17 @@ def refused(command, processes, slots):
             "XDG_CACHE_HOME": tmp,
             "MACHINE_LOAD_GATE_SLOTS": str(slots),
             "MACHINE_LOAD_GATE_WAIT": "0",
+            "MACHINE_LOAD_GATE_OFFLOAD": offload,
         }
         result = subprocess.run(
             ["python3", "-I", str(HOOK)], input=json.dumps({"tool_input": {"command": command}}),
             env=env, capture_output=True, text=True, check=True,
         )
-    return "deny" in result.stdout
+    return result.stdout
+
+
+def refused(command, processes, slots):
+    return "deny" in answer(command, processes, slots)
 
 
 assert refused("cargo test", IDLE_CARGO, 1), "a cargo test behind mbx must hold a turn"
@@ -60,4 +65,12 @@ for heavy in ("$(cargo test)", "$(pnpm build)", "`cargo test`"):
         assert refused(report, IDLE_CARGO, 1), f"an unquoted heredoc runs its commands: {report}"
 plain = "cat > notes.md <<EOF\ncargo test\nToday: $(date)\nRun \\`cargo test\\` or \\$(pnpm build)\nEOF\n"
 assert not refused(plain, IDLE_CARGO, 1), "plain and escaped text in an unquoted heredoc is not a command"
+for accepts, command, expected in (
+    ("true", "cargo test -p core", True),
+    ("true", "pnpm test", False),
+    ("false", "cargo test -p core", False),
+):
+    offered = "build server" in answer(command, IDLE_CARGO, 1, f"/usr/bin/{accepts}")
+    assert offered == expected, f"offload that says {accepts}, for {command}: offered is {offered}"
+assert not refused("offload 'cargo test -p core'", IDLE_CARGO, 1), "a job on the build server needs no turn here"
 print("Load gate checks pass.")
