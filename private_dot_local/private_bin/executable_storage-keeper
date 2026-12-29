@@ -820,40 +820,56 @@ def prune_caches():
         open(uv, "w").close()
 
 
-def last_backup():
-    """Return when the last finished Time Machine backup started and ended, or None."""
+def snapshots_needed(snapshots):
+    """Return the IDs of the snapshots that drives need for their next backup, and
+    the newest ID that belongs to a finished recent backup, or None."""
     settings = plistlib.loads(run("defaults", "export", "/Library/Preferences/com.apple.TimeMachine", "-").encode())
-    backups = [
-        (calendar.timegm(drive["ReferenceLocalSnapshotDate"].timetuple()),
-         calendar.timegm(max(drive["SnapshotDates"]).timetuple()))
-        for drive in settings.get("Destinations", [])
-        if drive.get("RESULT") == 0 and drive.get("SnapshotDates") and drive.get("ReferenceLocalSnapshotDate")
-    ]
-    return max(backups, key=lambda backup: backup[1], default=None)
+    needed, backed_up = set(), None
+    for drive in settings.get("Destinations", []):
+        if not drive.get("ReferenceLocalSnapshotDate"):
+            continue
+        started = calendar.timegm(drive["ReferenceLocalSnapshotDate"].timetuple())
+        # A name holds the local time of the zone the Mac was in, and the drive holds UTC.
+        # They differ by a whole time zone offset, which is always in quarter hours.
+        own = set()
+        for number, _, stamp in snapshots:
+            offset = calendar.timegm(time.strptime(stamp, "%Y-%m-%d-%H%M%S")) - started
+            if -12 * 3600 <= offset <= 14 * 3600 and offset % 900 == 0:
+                own.add(number)
+        needed |= own
+        ended = calendar.timegm(max(drive["SnapshotDates"]).timetuple()) if drive.get("SnapshotDates") else 0
+        recent = time.time() - ended <= BACKUP_IS_RECENT
+        if drive.get("RESULT") == 0 and ended >= started and recent and len(own) == 1:
+            backed_up = max(backed_up or 0, *own)
+    return needed, backed_up
 
 
 def remove_backed_up_snapshots():
-    stamps = re.findall(r"com\.apple\.TimeMachine\.(\d{4}-\d\d-\d\d-\d{6})\.local",
-                        run("tmutil", "listlocalsnapshots", "/System/Volumes/Data"))
-    if not stamps:
-        return
-    log(f"snapshots: {len(stamps)} on this disk, oldest {min(stamps)}")
-    if free_gb() >= FLOOR_GB:
+    volume = plistlib.loads(run("diskutil", "info", "-plist", "/System/Volumes/Data").encode())["DeviceIdentifier"]
+    listed = plistlib.loads(run("diskutil", "apfs", "listSnapshots", "-plist", volume).encode())["Snapshots"]
+    # The ID grows with each snapshot, so it gives their order when the clock or time zone changes.
+    snapshots = []
+    for snapshot in listed:
+        match = re.fullmatch(r"com\.apple\.TimeMachine\.(\d{4}-\d\d-\d\d-\d{6})\.local", snapshot["SnapshotName"])
+        if match:
+            snapshots.append((snapshot["SnapshotXID"], snapshot["SnapshotUUID"], match[1]))
+    snapshots.sort()
+    log(f"snapshots: {len(snapshots)} on this disk" + (f", oldest {snapshots[0][2]}" if snapshots else ""))
+    if not snapshots or free_gb() >= FLOOR_GB:
         return
     if re.search(r"Running = 1;", run("tmutil", "status")):
         log("snapshots: a backup is running, nothing removed")
         return
-    backup = last_backup()
-    if not backup or backup[0] > backup[1] or time.time() - backup[1] > BACKUP_IS_RECENT:
+    needed, backed_up = snapshots_needed(snapshots)
+    if backed_up is None:
         log("snapshots: no finished backup in the last 3 days, nothing removed")
         return
-    # Time Machine needs the snapshot that the backup was made from for its next
-    # backup. Snapshot names are in local time.
-    for stamp in stamps:
-        if time.mktime(time.strptime(stamp, "%Y-%m-%d-%H%M%S")) >= backup[0]:
+    for number, uuid, stamp in snapshots:
+        if number >= backed_up or number in needed:
             continue
         if not DRY_RUN:
-            run("tmutil", "deletelocalsnapshots", stamp)
+            # `tmutil deletelocalsnapshots <date>` would also delete on every other mounted disk.
+            run("diskutil", "apfs", "deleteSnapshot", volume, "-uuid", uuid)
         log(f"  {'would remove' if DRY_RUN else 'removed'} snapshot {stamp}")
 
 
