@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 HOOK = Path(__file__).parent.parent / "dot_agents/hooks/executable_machine-load-gate.py"
@@ -16,7 +17,7 @@ COMPILING_CARGO = IDLE_CARGO + "".join(
 )
 
 
-def refused(command, processes, slots):
+def answer(command, processes, slots, offload="/nowhere", wait="0"):
     with tempfile.TemporaryDirectory() as tmp:
         ps = Path(tmp, "ps")
         ps.write_text(f"#!/bin/sh\ncat <<'PS'\n{processes}PS\n")
@@ -26,13 +27,19 @@ def refused(command, processes, slots):
             "PATH": f"{tmp}:{os.environ['PATH']}",
             "XDG_CACHE_HOME": tmp,
             "MACHINE_LOAD_GATE_SLOTS": str(slots),
-            "MACHINE_LOAD_GATE_WAIT": "0",
+            "MACHINE_LOAD_GATE_WAIT": wait,
+            "MACHINE_LOAD_GATE_OFFLOAD_WAIT": "0",
+            "MACHINE_LOAD_GATE_OFFLOAD": offload,
         }
         result = subprocess.run(
             ["python3", "-I", str(HOOK)], input=json.dumps({"tool_input": {"command": command}}),
-            env=env, capture_output=True, text=True, check=True,
+            env=env, capture_output=True, text=True, check=True, timeout=8,
         )
-    return "deny" in result.stdout
+    return result.stdout
+
+
+def refused(command, processes, slots):
+    return "deny" in answer(command, processes, slots)
 
 
 assert refused("cargo test", IDLE_CARGO, 1), "a cargo test behind mbx must hold a turn"
@@ -44,7 +51,7 @@ FLOW = "30 1 05:00 /bin/zsh -c sh checks/flow.sh out/app\n31 30 05:00 sh checks/
 for name, processes in (("blood build", BLOOD), ("flow check", FLOW)):
     assert refused("cargo test", processes, 1), f"a running {name} must hold a turn"
     assert not refused("cargo test", processes, 2), f"a running {name} must hold only one turn"
-for heavy in (". ./env.sh; blood build app.main | tail -1", '"$PWD/.toolchain/blood/bin/blood" test core/change', "/bin/sh checks/flow.sh out/app", "KEEP=1 checks/flow.sh", "mbx clippy"):
+for heavy in (". ./env.sh; blood build app.main | tail -1", '"$PWD/.toolchain/blood/bin/blood" test core/change', "/bin/sh checks/flow.sh out/app", "KEEP=1 checks/flow.sh", "mbx clippy", "pnpm test; git status"):
     assert refused(heavy, BLOOD, 1), f"must wait for a turn: {heavy}"
 for light in ("blood --version", "sh -n checks/flow.sh", "git commit -m 'blood build is faster'"):
     assert not refused(light, BLOOD, 1), f"must not wait: {light}"
@@ -60,4 +67,20 @@ for heavy in ("$(cargo test)", "$(pnpm build)", "`cargo test`"):
         assert refused(report, IDLE_CARGO, 1), f"an unquoted heredoc runs its commands: {report}"
 plain = "cat > notes.md <<EOF\ncargo test\nToday: $(date)\nRun \\`cargo test\\` or \\$(pnpm build)\nEOF\n"
 assert not refused(plain, IDLE_CARGO, 1), "plain and escaped text in an unquoted heredoc is not a command"
+with tempfile.TemporaryDirectory() as folder:
+    # This `offload` accepts only the folder `ours`.
+    ours = Path(folder, "our repo")
+    ours.mkdir()
+    offload = Path(folder, "offload")
+    offload.write_text('#!/bin/sh\ncase $PWD in */"our repo") exit 0 ;; esac\nexit 1\n')
+    offload.chmod(0o755)
+    os.environ["OURS"], os.environ["PARENT"] = str(ours), folder
+    for command in (f"cd '{ours}' && cargo test", f"""bash -lc 'cd "{ours}" && cargo test'""", '(cd "$OURS" && cargo test)', 'cd "$PARENT"/"our repo" && cargo test'):
+        started = time.time()
+        assert "build server" in answer(command, IDLE_CARGO, 1, offload, wait="600"), f"must offer the build server: {command}"
+        assert time.time() - started < 5, "a job for the build server must not wait for the long limit"
+    for command in (f"cd '{ours}' && pnpm test", f"cd '{ours}' && pnpm test; cargo check", "cd / && cargo test"):
+        assert "build server" not in answer(command, IDLE_CARGO, 1, offload), f"must not offer the build server: {command}"
+assert not refused("offload 'cargo check && cargo test'", IDLE_CARGO, 1), "a job on the build server needs no turn here"
+assert refused("offload 'cargo check' && cargo test", IDLE_CARGO, 1), "a local job after it does"
 print("Load gate checks pass.")
