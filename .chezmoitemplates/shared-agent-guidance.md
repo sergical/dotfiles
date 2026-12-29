@@ -113,7 +113,7 @@ No correction since, so the rule may be working. The detail is in the
 dev-servers skill. */ -}}
 - Never type into a Rex block or terminal that you did not start.
 {{/* why: asked for one subfolder, it deleted the whole ignored build folder. */ -}}
-- Never run `git clean -X` or `-x` in a folder Git ignores. Delete by exact path.
+- Never run `git clean` with `-x` or `-X`. Delete ignored files by exact path.
 {{/* why: a machine file edited in place is overwritten by the next chezmoi
 apply, and the change is lost without an error. */ -}}
 - Change machine config only in the dotfiles source. Read
