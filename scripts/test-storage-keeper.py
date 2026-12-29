@@ -1,5 +1,6 @@
 """Exercise Storage Keeper in an isolated home."""
 
+import datetime
 import json
 import os
 from pathlib import Path
@@ -247,6 +248,41 @@ class StorageKeeperTest(unittest.TestCase):
         self.assertEqual(len(notices), 2)
         self.assertIn("120 GB", notices[0])
         self.assertIn("75 GB", notices[1])
+
+    def test_snapshots_go_only_when_space_is_low_and_a_finished_backup_holds_them(self):
+        remove = self.keeper["remove_backed_up_snapshots"]
+        now = 1_800_000_000
+        name = lambda age: time.strftime("%Y-%m-%d-%H%M%S", time.localtime(now - age))
+        utc = lambda age: datetime.datetime.fromtimestamp(now - age, datetime.timezone.utc).replace(tzinfo=None)
+        hour = 3600
+
+        def removed(*, free=20, running=0, result=0, started=2 * hour, ended=hour):
+            """Which of 4 snapshots went: two from before the backup, its own (2) and a newer one (3)."""
+            deleted = []
+            drive = {"RESULT": result, "ReferenceLocalSnapshotDate": utc(started), "SnapshotDates": [utc(ended)]}
+            snapshots = [name(started + 5 * hour), name(started + hour), name(started), name(started - hour // 4)]
+
+            def mac(*command, timeout=300):
+                if command[0] == "defaults":
+                    return plistlib.dumps({"Destinations": [drive]}).decode()
+                if command[1] == "listlocalsnapshots":
+                    return "".join(f"com.apple.TimeMachine.{stamp}.local\n" for stamp in snapshots)
+                if command[1] == "status":
+                    return f"    Running = {running};\n"
+                deleted.append(snapshots.index(command[2]))
+                return ""
+
+            with patch.dict(remove.__globals__, run=mac, free_gb=lambda: free, FLOOR_GB=80), \
+                    patch("time.time", return_value=now):
+                remove()
+            return deleted
+
+        self.assertEqual(removed(), [0, 1])
+        self.assertEqual(removed(free=100), [], "space is not low")
+        self.assertEqual(removed(running=1), [], "a backup is running")
+        self.assertEqual(removed(result=1), [], "the backup failed")
+        self.assertEqual(removed(started=97 * hour, ended=96 * hour), [], "the backup drive is away")
+        self.assertEqual(removed(started=hour, ended=2 * hour), [], "a newer backup did not finish")
 
     def test_busy_uv_retries_while_other_tools_stay_on_the_weekly_schedule(self):
         state = Path(self.keeper["STATE"])

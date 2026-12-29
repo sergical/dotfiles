@@ -49,6 +49,11 @@ Agents leave these things behind, and no tool removes them:
     written for five days, no process uses it, and it has no open thread.
     Git itself does the removal, without force, and the branch stays, so
     `git worktree add` brings the folder back.
+12. On personal Macs, Time Machine's own snapshots on this disk. A snapshot keeps
+    every file deleted since, so agents' old build files stay on the disk and no
+    cleanup above frees anything. Snapshots go only under the floor, and only
+    the ones older than the last finished backup, which holds the same files.
+    macOS removes them too, after a day or when it decides that space is short.
 
 This script removes those, and only those. Each one is rebuilt or downloaded
 again when needed. It never removes unmerged work, uncommitted files, git
@@ -95,6 +100,9 @@ DOCKER_NAMELESS_IMAGE_AGE = 1 * DAY
 DOCKER_WRANGLER_IMAGE_AGE = 1 * DAY
 DOCKER_BUILD_STEPS_MAX = "5GB"
 CACHE_PRUNE_EVERY = 7 * DAY
+# An older backup means that the backup drive is away, and the snapshots are
+# the only recent copies.
+BACKUP_IS_RECENT = 3 * DAY
 STATE = os.path.join(HOME, ".local/state/storage-watch")
 T3_STATE_DB = os.path.join(HOME, ".t3/userdata/statev2.sqlite")
 T3_SCRATCH = os.path.join(HOME, ".t3/scratch")
@@ -812,6 +820,43 @@ def prune_caches():
         open(uv, "w").close()
 
 
+def last_backup():
+    """Return when the last finished Time Machine backup started and ended, or None."""
+    settings = plistlib.loads(run("defaults", "export", "/Library/Preferences/com.apple.TimeMachine", "-").encode())
+    backups = [
+        (calendar.timegm(drive["ReferenceLocalSnapshotDate"].timetuple()),
+         calendar.timegm(max(drive["SnapshotDates"]).timetuple()))
+        for drive in settings.get("Destinations", [])
+        if drive.get("RESULT") == 0 and drive.get("SnapshotDates") and drive.get("ReferenceLocalSnapshotDate")
+    ]
+    return max(backups, key=lambda backup: backup[1], default=None)
+
+
+def remove_backed_up_snapshots():
+    stamps = re.findall(r"com\.apple\.TimeMachine\.(\d{4}-\d\d-\d\d-\d{6})\.local",
+                        run("tmutil", "listlocalsnapshots", "/System/Volumes/Data"))
+    if not stamps:
+        return
+    log(f"snapshots: {len(stamps)} on this disk, oldest {min(stamps)}")
+    if free_gb() >= FLOOR_GB:
+        return
+    if re.search(r"Running = 1;", run("tmutil", "status")):
+        log("snapshots: a backup is running, nothing removed")
+        return
+    backup = last_backup()
+    if not backup or backup[0] > backup[1] or time.time() - backup[1] > BACKUP_IS_RECENT:
+        log("snapshots: no finished backup in the last 3 days, nothing removed")
+        return
+    # Time Machine needs the snapshot that the backup was made from for its next
+    # backup. Snapshot names are in local time.
+    for stamp in stamps:
+        if time.mktime(time.strptime(stamp, "%Y-%m-%d-%H%M%S")) >= backup[0]:
+            continue
+        if not DRY_RUN:
+            run("tmutil", "deletelocalsnapshots", stamp)
+        log(f"  {'would remove' if DRY_RUN else 'removed'} snapshot {stamp}")
+
+
 def verification_outputs(workspace, cutoff):
     """Readily's verifier appends a timestamp to a suite or test name for each attempt."""
     successes = {}
@@ -985,6 +1030,8 @@ def main():
         remove_unused_simulator_systems,
         remove_docker_leftovers,
         prune_caches,
+        # Last: it frees what every step above deleted.
+        lambda: remove_backed_up_snapshots() if PERSONAL else None,
     ):
         try:
             step()
