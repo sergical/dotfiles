@@ -9,7 +9,7 @@ Initialization stores profile choices in the machine-local Chezmoi config.
 | Editor | Cursor preferences, cmux shortcuts, cspell dictionary |
 | AWS | Locally rendered SSO profiles from prompted account metadata |
 | Personal | Pi models for personal subscriptions, Bedrock and Workers AI; the Codex Claude plugin; a shorter Claude tool and skill list (no Vercel connector or plugin, claude.ai skills by name only). Off by default, so a machine without the flag keeps the default Pi models, has that plugin off, and on macOS gets the hourly `t3-fork-sync` LaunchAgent. |
-| All Macs | Zsh routes `cargo` through the mbx build cache when its shim is installed. Install mbx separately. Its cache has one limit of 40 GiB, set in its `config.toml`. Every six hours, `storage-keeper` cleans up finished agent work, unused simulator systems and old deploy images. It also checks package caches weekly and logs free space. Every 15 minutes, `fseventsd-watch` logs the memory of the macOS file-change service and sends a notification at 2 GB, and again each time that doubles. |
+| All Macs | Zsh routes `cargo` through the mbx build cache when its shim is installed. Install mbx separately. Its cache has one limit of 40 GiB, set in its `config.toml`. Every six hours, `storage-keeper` cleans up finished agent work, unused simulator systems and old deploy images. It also checks package caches weekly and logs free space. On personal Macs with low space it removes the Time Machine snapshots on the Mac that are older than its last finished backup, if that is from the last 3 days. A file that was made and deleted between two backups is then gone. Every 15 minutes, `fseventsd-watch` logs the memory of the macOS file-change service and sends a notification at 2 GB, and again each time that doubles. |
 
 Storage Keeper removes a T3 worktree only when its last commit is in a merged
 pull request, nothing in it is uncommitted, new or ignored except build output,
@@ -42,7 +42,8 @@ The personal profile also measures disk use by category every six hours.
 It logs growth of at least 500 MB and sends a notification below 80 GB free or
 when a category has grown by at least 5 GB since its last successful reading
 with less than 160 GB free. Each alert appears at most once a day. These
-thresholds never trigger extra deletions.
+alerts delete nothing themselves; only the Time Machine snapshot cleanup above
+depends on free space.
 
 Initialization also asks for `executor_url`, the hosted Executor MCP address.
 When set, it configures Executor for Antigravity, OpenCode and Pi, and pins the
