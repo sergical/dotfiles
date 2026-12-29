@@ -75,6 +75,17 @@ read; the skill has the detail. */ -}}
 - Test normal use, not rare cases. Before you write, change or review a
   test, or brief an agent that will, read the `testing` skill.
 
+# Keeping what you learn
+
+{{/* why: on 2026-12-29 the personal Mac had 32 Claude auto memories in 18
+folders. Codex never saw them, 7 sat in one-off thread folders that no new
+thread reads, 9 came from test runs, and two contradicted each other. Auto
+memory is now off on every machine. */ -}}
+- Put a lasting fact where every agent will read it: about a project, in that
+  repo's docs or skills; about my machines, accounts or documents, where the
+  `my-machines` skill says; a rule for all work, in the dotfiles source.
+  Correct the text that is there instead of adding a second copy.
+
 # Shared machine
 
 {{/* why: on 2026-11-21 about 13 Claude and 6 Codex sessions ran on one
