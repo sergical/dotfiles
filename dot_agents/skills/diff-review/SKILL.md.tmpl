@@ -52,7 +52,8 @@ pstack-principle-test-behavior-not-implementation. */ -}}
   without the fix. A data migration needs a test of old data against new
   code. Code that must give the same result after a round trip or a second
   run needs a property test. A changed main user flow needs an end-to-end
-  test, if the repository has them.
+  test, if the repository has them. Ask for a test only if you can name the
+  likely break and why the current checks miss it.
 {{/* why: review rounds kept adding tests and guards for "synthetic edge
 cases with no effect on real files" (skill-studio #551); the user: "lets not
 worry about things that might happen in 0.001 percent of instances"
@@ -88,6 +89,12 @@ sol-loop. */ -}}
 Check each finding against the code before you fix it. Fix the real ones with
 the smallest change. Reply to wrong ones with the reason. Do not agree with a
 finding just to end the review.
+
+{{/* why: from sol-loop (read 2026-12-29). Review fixes can grow a small PR
+into one the user did not ask for. The test rule in the brief, a likely break
+that the current checks miss, is from the same version. */ -}}
+If review fixes make the PR much bigger, stop and ask the user before doing
+more.
 
 {{/* why: the user does not read code, so something must remove code nobody
 needs. The old automatic simplify pass ran on every change: 36 of 64 clear
