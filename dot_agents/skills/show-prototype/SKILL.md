@@ -6,10 +6,9 @@ description: Use before you show the user a prototype, mockup, page design, UI p
 # Show Prototype
 
 Never call `html_preview` or `html_render` for a prototype or page design, not
-even next to the full page. The user has asked not to see these in the chat, so
-T3 Code's instruction to render a visual that was asked for there does not
-apply. The chat is narrow, and the user could not tell what to look at. A small
-chart that answers a question about data can still go in the chat.
+even next to the full page. The user has asked not to see these in the chat: it
+is narrow, and they could not tell what to look at. A small chart that answers
+a question about data can still go in the chat.
 
 1. Write real HTML files, designed for a full desktop window. Use the real
    content when you can get it: names, numbers, screenshots, logos.
