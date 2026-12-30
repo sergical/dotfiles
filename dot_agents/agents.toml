@@ -18,6 +18,7 @@ github_repos = [
   "sergical/mattpocock-skills",
   "sergical/pstack-skills",
   "sergical/skills",
+  "t3dotgg/tstack",
 ]
 git_domains = ["github.com/dmmulroy/.dotfiles"]
 
@@ -34,6 +35,14 @@ name = "show-me"
 source = "humanlayer/skills"
 ref = "bba9d13ab34f0a87f1cc33df4dd196372393ddfc"
 path = "plugins/show-me/skills/show-me"
+
+# Theo's rule for GitHub comments: say which model wrote it and for whom.
+# MIT licence.
+[[skills]]
+name = "leaving-pr-comments"
+source = "t3dotgg/tstack"
+ref = "b4260d887cf22bd26617cdf86847138577d46414"
+path = "skills/leaving-pr-comments"
 
 [[skills]]
 name = "i-have-adhd"
