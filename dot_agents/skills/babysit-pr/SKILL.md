@@ -1,6 +1,6 @@
 ---
 name: babysit-pr
-description: Monitor a pull request through CI and review. Use whenever calling watch_pull_request, or when watching, monitoring, or babysitting a PR.
+description: Monitor a pull request through CI and review. Use whenever calling watch_pull_request, or when watching, monitoring, or babysitting a PR, and when the user questions an open PR.
 ---
 
 # Babysit PR
@@ -35,6 +35,6 @@ git fetch origin && gh pr view <pr> --json mergeStateStatus,baseRefName,headRefO
 
 If the branch is `DIRTY` or `BEHIND` on files touched by base commits that affect this PR, rebase onto the latest default branch, re-run covering checks, push (`--force-with-lease`), and wait for green CI again.
 
-If the user questions an open PR, turn off auto-merge first. Turn it back on once the question is settled.
+If the user questions an open PR, turn off auto-merge first. Once the question is settled, turn it back on only if it was on before and the PR may still merge.
 
 Merge when the shared rules or the user allow it, unless the user or the project said to hold. Otherwise report the PR ready, call `unwatch_pull_request`, and hand back cleanly.
