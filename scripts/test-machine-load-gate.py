@@ -92,7 +92,9 @@ with tempfile.TemporaryDirectory() as folder:
         Path(repo, ".githooks/pre-push").write_text(f"#!/bin/sh\n{hook}\n")
         Path(repo, ".githooks/pre-push").chmod(0o755)
     for push in (f"cd {folder}/checked && git push -u origin HEAD", f"git -C '{folder}/checked' push"):
-        assert refused(push, IDLE_CARGO, 1), f"a push that runs heavy checks must wait: {push}"
+        reply = answer(push, IDLE_CARGO, 1, offload="/usr/bin/true")
+        assert "deny" in reply, f"a push that runs heavy checks must wait: {push}"
+        assert "build server" not in reply, f"a push must not go to the build server: {push}"
         assert not refused(push, IDLE_CARGO, 2), f"it must run when a turn is free: {push}"
     for light in (f"cd {folder}/plain && git push", f"cd {folder}/checked && git commit -m 'git push'"):
         assert not refused(light, IDLE_CARGO, 1), f"must not wait: {light}"
