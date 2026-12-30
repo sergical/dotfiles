@@ -1,0 +1,5 @@
+# mbx, the Rust build cache. Its three limits (shared crates, build folders,
+# incremental state) add up to 80 to 90 GB on a 500 GB disk. This is one limit
+# for all three, smaller on personal Macs. `mbx gc` applies it at once; mbx checks it every hour.
+[gc]
+max_total_size = "{{ if dig "profile_personal" false . }}20GiB{{ else }}40GiB{{ end }}"
