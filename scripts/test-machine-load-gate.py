@@ -83,4 +83,17 @@ with tempfile.TemporaryDirectory() as folder:
         assert "build server" not in answer(command, IDLE_CARGO, 1, offload), f"must not offer the build server: {command}"
 assert not refused("offload 'cargo check && cargo test'", IDLE_CARGO, 1), "a job on the build server needs no turn here"
 assert refused("offload 'cargo check' && cargo test", IDLE_CARGO, 1), "a local job after it does"
+with tempfile.TemporaryDirectory() as folder:
+    for name, hook in (("checked", "pnpm run check:fast"), ("plain", "echo pushed")):
+        repo = Path(folder, name)
+        subprocess.run(["git", "init", "-q", repo], check=True)
+        subprocess.run(["git", "-C", repo, "config", "core.hooksPath", ".githooks"], check=True)
+        Path(repo, ".githooks").mkdir()
+        Path(repo, ".githooks/pre-push").write_text(f"#!/bin/sh\n{hook}\n")
+        Path(repo, ".githooks/pre-push").chmod(0o755)
+    for push in (f"cd {folder}/checked && git push -u origin HEAD", f"git -C '{folder}/checked' push"):
+        assert refused(push, IDLE_CARGO, 1), f"a push that runs heavy checks must wait: {push}"
+        assert not refused(push, IDLE_CARGO, 2), f"it must run when a turn is free: {push}"
+    for light in (f"cd {folder}/plain && git push", f"cd {folder}/checked && git commit -m 'git push'"):
+        assert not refused(light, IDLE_CARGO, 1), f"must not wait: {light}"
 print("Load gate checks pass.")
