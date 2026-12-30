@@ -11,6 +11,7 @@ If it still has no turn after MAX_WAIT seconds, the hook refuses the command
 and tells the agent what is running. Any other command passes at once.
 A Cargo command that `offload` can run on a build server waits only
 OFFLOAD_WAIT seconds, and the refusal says to run it there.
+A `git push` counts as heavy when the repo's pre-push hook runs a heavy command.
 
 The hook never blocks on its own errors: if it fails, the command runs.
 """
@@ -69,7 +70,9 @@ CARGO_COMMAND = re.compile(
 
 # The quoted command of `offload` runs on the build server, not here.
 OFFLOADED = re.compile(r"(?<![\w-])offload\s+(?:'[^']*'|\"[^\"]*\")")
-CHANGE_FOLDER = re.compile(r"(?:^|[\s'\"(;&])cd\s+((?:'[^']*'|\"[^\"]*\"|\\.|[^\s;&|'\"\\])+)")
+WORD = r"((?:'[^']*'|\"[^\"]*\"|\\.|[^\s;&|'\"\\])+)"
+CHANGE_FOLDER = re.compile(r"(?:^|[\s'\"(;&])cd\s+" + WORD)
+PUSH = re.compile(START + r"git\s+(?:-C\s+" + WORD + r"\s+|-c\s+\S+\s+|--?[\w-]+(?:=\S+)?\s+)*push\b", re.MULTILINE)
 
 # The one process that stands for each running job, as `ps` shows it.
 JOBS = (
@@ -236,14 +239,38 @@ def describe(jobs):
     return "\n".join(lines)
 
 
+def enter(folder, word):
+    """The folder after `cd <word>`, with the word as the shell reads it."""
+    return os.path.join(folder or "", os.path.expandvars(os.path.expanduser("".join(shlex.split(word)))))
+
+
+def push_runs_checks(command, folder):
+    push = PUSH.search(command)
+    if not push:
+        return False
+    change = CHANGE_FOLDER.search(command[:push.end()])
+    if change:
+        folder = enter(folder, change.group(1))
+    if push.group(1):
+        folder = enter(folder, push.group(1))
+    hook = subprocess.run(
+        ["git", "rev-parse", "--git-path", "hooks/pre-push"], cwd=folder or None, capture_output=True, text=True, timeout=10,
+    ).stdout.strip()
+    hook = os.path.join(folder or "", hook)
+    if not os.access(hook, os.X_OK) or not os.path.isfile(hook):
+        return False
+    with open(hook, errors="replace") as text:
+        return bool(HEAVY_COMMAND.search(text.read()))
+
+
 def can_offload(command, folder):
     """`offload` accepts the repo, and Cargo runs every heavy part of the command."""
     heavy = [part.start() for part in HEAVY_COMMAND.finditer(command)]
-    if not all(CARGO_COMMAND.match(command, start) for start in heavy) or not os.access(OFFLOAD, os.X_OK):
+    if not heavy or not all(CARGO_COMMAND.match(command, start) for start in heavy) or not os.access(OFFLOAD, os.X_OK):
         return False
     change = CHANGE_FOLDER.search(command[:CARGO_COMMAND.search(command).end()])
     if change:
-        folder = os.path.join(folder or "", os.path.expandvars(os.path.expanduser("".join(shlex.split(change.group(1))))))
+        folder = enter(folder, change.group(1))
     try:
         return subprocess.run([OFFLOAD, "--check"], cwd=folder or None, capture_output=True, timeout=10).returncode == 0
     except OSError:
@@ -285,7 +312,7 @@ def refuse(jobs, cursor, waited, offload):
 def main():
     payload = json.load(sys.stdin)
     command = OFFLOADED.sub("offload", without_file_text(command_of(payload)))
-    if not HEAVY_COMMAND.search(command):
+    if not HEAVY_COMMAND.search(command) and not push_runs_checks(command, payload.get("cwd")):
         return
     os.makedirs(STATE, exist_ok=True)
     offload = can_offload(command, payload.get("cwd"))
