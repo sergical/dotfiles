@@ -9,8 +9,10 @@ Reads the hook JSON on stdin (Claude Code, Codex or Cursor). A shell command tha
 starts a heavy job waits here until fewer than SLOTS heavy jobs are running.
 If it still has no turn after MAX_WAIT seconds, the hook refuses the command
 and tells the agent what is running. Any other command passes at once.
-A Cargo command that `offload` can run on a build server waits only
-OFFLOAD_WAIT seconds, and the refusal says to run it there.
+A Rust test, check or lint and a browser test run on a build server first, in
+a repo that `offload` accepts: the hook refuses the command at once and says
+to run it with `offload`. `offload` runs it on this machine when the build
+server cannot take it, and then asks this hook for a turn.
 A `git push` counts as heavy when the repo's pre-push hook runs a heavy command.
 
 The hook never blocks on its own errors: if it fails, the command runs.
@@ -29,8 +31,6 @@ CORES = os.cpu_count() or 4
 SLOTS = int(os.environ.get("MACHINE_LOAD_GATE_SLOTS") or max(2, CORES // 4))
 MAX_WAIT = int(os.environ.get("MACHINE_LOAD_GATE_WAIT") or 240)
 OFFLOAD = os.path.expanduser(os.environ.get("MACHINE_LOAD_GATE_OFFLOAD") or "~/.local/bin/offload")
-# Longer than RESERVATION_AGE, so a job that just started is not counted twice.
-OFFLOAD_WAIT = int(os.environ.get("MACHINE_LOAD_GATE_OFFLOAD_WAIT") or 16)
 POLL = 4
 # A job older than this is a watcher or is stuck. It must not hold a turn forever.
 MAX_JOB_AGE = 30 * 60
@@ -64,8 +64,16 @@ HEAVY_COMMAND = re.compile(
     re.MULTILINE,
 )
 
-CARGO_COMMAND = re.compile(
-    START + r"(?:cargo|mbx)\s+(?:\+\S+\s+)?(?:build|test|check|clippy|nextest)\b", re.MULTILINE
+# What `offload` can run on a build server. `cargo build` is not here: the
+# program it writes is wanted on this machine.
+MOVABLE_COMMAND = re.compile(
+    START
+    + r"(?:"
+    + r"(?:cargo|mbx)\s+(?:\+\S+\s+)?(?:test|check|clippy|nextest)\b"
+    + r"|(?:" + RUNNER + r")?playwright\s+test\b"
+    + r"|" + RUNNER + r"(?:test:)?e2e(?=[\s\'\");&|]|$)"
+    + r")",
+    re.MULTILINE,
 )
 
 # The quoted command of `offload` runs on the build server, not here.
@@ -264,11 +272,11 @@ def push_runs_checks(command, folder):
 
 
 def can_offload(command, folder):
-    """`offload` accepts the repo, and Cargo runs every heavy part of the command."""
+    """`offload` accepts the repo, and it can run every heavy part of the command."""
     heavy = [part.start() for part in HEAVY_COMMAND.finditer(command)]
-    if not heavy or not all(CARGO_COMMAND.match(command, start) for start in heavy) or not os.access(OFFLOAD, os.X_OK):
+    if not heavy or not all(MOVABLE_COMMAND.match(command, start) for start in heavy) or not os.access(OFFLOAD, os.X_OK):
         return False
-    change = CHANGE_FOLDER.search(command[:CARGO_COMMAND.search(command).end()])
+    change = CHANGE_FOLDER.search(command[:MOVABLE_COMMAND.search(command).end()])
     if change:
         folder = enter(folder, change.group(1))
     try:
@@ -277,26 +285,7 @@ def can_offload(command, folder):
         return False
 
 
-def refuse(jobs, cursor, waited, offload):
-    load = os.getloadavg()[0]
-    reason = (
-        f"This command did not run. It starts a heavy job, and this machine "
-        f"lets {SLOTS} heavy jobs (tests, builds, type checks) run at once, "
-        f"because other agents share it. It waited {waited} seconds for a "
-        f"turn. The load is {load:.0f} on {CORES} cores. Running now:\n"
-        f"{describe(jobs)}\n"
-        + (
-            "Run it on the build server now: from the checkout, run "
-            "offload '<the same command, without a leading cd>'. It copies the checkout there, shows the "
-            "output and returns the exit code. Files that the command writes stay "
-            "there. If offload itself fails, run"
-            if offload else "Run"
-        )
-        + " the same command again to wait for the next turn. To need less "
-        "time when your turn comes, run only the test files for what you "
-        "changed. Do not rewrite the command to get past this check. If a "
-        "job in the list is yours and is stuck, stop it."
-    )
+def refuse(cursor, reason):
     if cursor:
         print(json.dumps({"permission": "deny", "agent_message": reason, "user_message": reason.split(". ")[0] + "."}))
         return
@@ -314,16 +303,38 @@ def main():
     command = OFFLOADED.sub("offload", without_file_text(command_of(payload)))
     if not HEAVY_COMMAND.search(command) and not push_runs_checks(command, payload.get("cwd")):
         return
+    cursor = payload.get("hook_event_name") == "beforeShellExecution"
+    if can_offload(command, payload.get("cwd")):
+        refuse(cursor, (
+            "This command did not run. In this repo, Rust tests, checks and lints "
+            "and browser tests go through offload, which runs them on a build "
+            "server, because other agents share this machine. From the checkout, "
+            "run offload '<the same command, without a leading cd>'. It copies the "
+            "checkout there, shows the output and returns the exit code. A command "
+            "that needs this machine, or that the build server cannot take, runs "
+            "here: offload says so and does it by itself. Files that the command "
+            "writes on the build server stay there. Do not rewrite the command to "
+            "get past this check."
+        ))
+        return
     os.makedirs(STATE, exist_ok=True)
-    offload = can_offload(command, payload.get("cwd"))
-    wait = min(MAX_WAIT, OFFLOAD_WAIT) if offload else MAX_WAIT
-    deadline = time.time() + wait
+    deadline = time.time() + MAX_WAIT
     while True:
         jobs = take_turn()
         if jobs is None:
             return
         if time.time() >= deadline:
-            refuse(jobs, payload.get("hook_event_name") == "beforeShellExecution", wait, offload)
+            refuse(cursor, (
+                f"This command did not run. It starts a heavy job, and this machine "
+                f"lets {SLOTS} heavy jobs (tests, builds, type checks) run at once, "
+                f"because other agents share it. It waited {MAX_WAIT} seconds for a "
+                f"turn. The load is {os.getloadavg()[0]:.0f} on {CORES} cores. Running now:\n"
+                f"{describe(jobs)}\n"
+                "Run the same command again to wait for the next turn. To need less "
+                "time when your turn comes, run only the test files for what you "
+                "changed. Do not rewrite the command to get past this check. If a "
+                "job in the list is yours and is stuck, stop it."
+            ))
             return
         time.sleep(min(POLL, max(0, deadline - time.time())))
 
