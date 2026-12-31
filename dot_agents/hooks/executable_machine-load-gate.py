@@ -7,6 +7,8 @@ and push the machine into swap.
 
 Reads the hook JSON on stdin (Claude Code, Codex or Cursor). A shell command that
 starts a heavy job waits here until fewer than SLOTS heavy jobs are running.
+When macOS reports that memory is short, about half of SLOTS count, and one
+when it is critically short. One job can always run.
 If it still has no turn after MAX_WAIT seconds, the hook refuses the command
 and tells the agent what is running. Any other command passes at once.
 A Rust test, check or lint and a browser test run on a build server first, in
@@ -34,8 +36,13 @@ SLOTS = int(os.environ.get("MACHINE_LOAD_GATE_SLOTS") or max(2, CORES // 4))
 MAX_WAIT = int(os.environ.get("MACHINE_LOAD_GATE_WAIT") or 240)
 OFFLOAD = os.path.expanduser(os.environ.get("MACHINE_LOAD_GATE_OFFLOAD") or "~/.local/bin/offload")
 POLL = 4
-# A job older than this is a watcher or is stuck. It must not hold a turn forever.
+# A job older than this that uses no CPU is a watcher or is stuck. It must not
+# hold a turn forever. A full check can work for hours, so one that still uses
+# this much of a core, with all the processes it started, keeps its turn. It
+# loses the turn after it was seen idle for IDLE_FOR seconds, not at one quiet moment.
 MAX_JOB_AGE = 30 * 60
+WORKING_CPU = 1.0
+IDLE_FOR = int(os.environ.get("MACHINE_LOAD_GATE_IDLE") or 60)
 # A job that just got a turn does not show in `ps` yet. Count it for this long.
 RESERVATION_AGE = 12
 STATE = os.path.join(
@@ -173,32 +180,58 @@ def seconds(etime):
 def running_jobs():
     """Return one (kind, age in seconds, command) for each heavy job."""
     output = subprocess.run(
-        ["ps", "-Ao", "pid=,ppid=,etime=,command="],
+        ["ps", "-Ao", "pid=,ppid=,%cpu=,etime=,command="],
         capture_output=True, text=True, timeout=20,
     ).stdout
+    rows = [fields for fields in (line.split(None, 4) for line in output.splitlines()) if len(fields) == 5]
+    cpu = {}
+    children = {}
+    for pid, parent, percent, _, _ in rows:
+        cpu[pid] = float(percent.replace(",", "."))
+        if pid != parent:
+            children.setdefault(parent, []).append(pid)
+
+    idle = set()
+
+    def gave_up(job, age):
+        """An old job that was idle for a while. Its own process often idles while the ones it started work."""
+        total, tree = 0.0, [job]
+        while tree:
+            pid = tree.pop()
+            total += cpu[pid]
+            tree += children.get(pid, [])
+        if age <= MAX_JOB_AGE or total >= WORKING_CPU:
+            return False
+        idle.add(f"{job}.idle")
+        seen = os.path.join(STATE, f"{job}.idle")
+        if not os.path.exists(seen):
+            open(seen, "w").close()
+        return time.time() - os.path.getmtime(seen) >= IDLE_FOR
+
     jobs = []
     parents = {}
     cargo = {}
     rustc = {}
-    for line in output.splitlines():
-        fields = line.split(None, 3)
-        if len(fields) < 4:
-            continue
-        pid, parent, etime, command = fields
+    for pid, parent, _, etime, command in rows:
         parents[pid] = parent
         age = seconds(etime)
         if RUSTC.search(command):
-            rustc[pid] = age
+            if not gave_up(pid, age):
+                rustc[pid] = age
             continue
-        if age > MAX_JOB_AGE or WATCHER.search(command) or SHELL.search(command):
+        if WATCHER.search(command) or SHELL.search(command):
             continue
         if CARGO.search(command):
-            cargo[pid] = (age, command) if CARGO_JOB.search(command) else None
+            cargo[pid] = (age, command) if CARGO_JOB.search(command) and not gave_up(pid, age) else None
             continue
         for kind, pattern in JOBS:
             if pattern.search(command):
-                jobs.append((kind, age, command))
+                if not gave_up(pid, age):
+                    jobs.append((kind, age, command))
                 break
+    for name in os.listdir(STATE):
+        if name.endswith(".idle") and name not in idle:
+            os.unlink(os.path.join(STATE, name))
     # One cargo command runs many rustc processes, and `cargo clippy` runs a
     # `cargo check`. Count the command once.
     builds = {}
@@ -235,17 +268,32 @@ def reservations(now):
     return count
 
 
+def slots_now():
+    """How many heavy jobs may run with the memory this machine has now."""
+    try:
+        # macOS: 1 is enough memory, 2 is short, 4 is critically short. Used swap
+        # is no sign: it stays used after the memory is free again.
+        level = int(subprocess.run(
+            ["sysctl", "-n", "kern.memorystatus_vm_pressure_level"], capture_output=True, text=True, timeout=5,
+        ).stdout)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return SLOTS
+    # Never zero: when something else fills the memory, one job still runs.
+    return 1 if level >= 4 else (SLOTS + 1) // 2 if level >= 2 else SLOTS
+
+
 def take_turn():
-    """Take a turn if one is free. Return the jobs that are in the way."""
+    """Take a turn if one is free. Return the turns there are and the jobs in the way."""
     import fcntl
 
     with open(os.path.join(STATE, "lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         jobs = running_jobs()
-        if len(jobs) + reservations(time.time()) < SLOTS:
+        slots = slots_now()
+        if len(jobs) + reservations(time.time()) < slots:
             open(os.path.join(STATE, f"{os.getpid()}.turn"), "w").close()
             return None
-        return jobs
+        return slots, jobs
 
 
 def describe(jobs):
@@ -358,14 +406,16 @@ def main():
     os.makedirs(STATE, exist_ok=True)
     deadline = time.time() + MAX_WAIT
     while True:
-        jobs = take_turn()
-        if jobs is None:
+        full = take_turn()
+        if full is None:
             return
+        slots, jobs = full
         if time.time() >= deadline:
             refuse(cursor, (
                 f"This command did not run. It starts a heavy job, and this machine "
-                f"lets {SLOTS} heavy jobs (tests, builds, type checks) run at once, "
-                f"because other agents share it. It waited {MAX_WAIT} seconds for a "
+                f"lets {slots} heavy jobs (tests, builds, type checks) run at once, "
+                f"because other agents share it. "
+                f"{'' if slots == SLOTS else f'It is short of memory, so that is fewer than the usual {SLOTS}. '}It waited {MAX_WAIT} seconds for a "
                 f"turn. The load is {os.getloadavg()[0]:.0f} on {CORES} cores. Running now:\n"
                 f"{describe(jobs)}\n"
                 "Run the same command again to wait for the next turn. To need less "
