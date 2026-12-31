@@ -80,11 +80,18 @@ with tempfile.TemporaryDirectory() as folder:
         f"cd '{ours}' && mbx clippy --workspace && cargo nextest run", f"cd '{ours}' && pnpm --filter app exec playwright test --project=webkit", f"cd '{ours}' && pnpm --filter app run test:e2e",
     )
     for command in movable:
-        assert "build server" in answer(command, "", 9, offload, wait="600"), f"must go to the build server, also when this machine is free: {command}"
-    for command in (f"cd '{ours}' && pnpm test", f"cd '{ours}' && pnpm test; cargo check", f"cd '{ours}' && cargo build", "cd / && cargo test"):
-        assert "build server" not in answer(command, IDLE_CARGO, 1, offload), f"must wait for a turn here: {command}"
+        reply = answer(command, "", 9, offload, wait="600")
+        assert "deny" in reply and "offload" in reply, f"must go to the build server, also when this machine is free: {command}"
+    stays = (
+        f"cd '{ours}' && pnpm test", f"cd '{ours}' && pnpm test; cargo check", f"cd '{ours}' && cargo build", "cd / && cargo test",
+        f"cd '{ours}' && cargo fmt --all && cargo test", f"cd '{ours}' && cargo test && git push", f"cd '{ours}' && cargo check && pnpm run tauri dev",
+    )
+    for command in stays:
+        assert "deny" not in answer(command, "", 9, offload), f"must run here when a turn is free: {command}"
+    # `offload` runs a job here with this setting. It must wait for a turn like any other job.
     os.environ["MACHINE_LOAD_GATE_OFFLOAD"] = "/dev/null"
-    assert "build server" not in answer(f"cd '{ours}' && cargo test", IDLE_CARGO, 1, None), "offload asks for a turn here with this setting, and must get one"
+    assert "deny" not in answer(f"cd '{ours}' && cargo test", "", 9, None), "a job that offload runs here must get a free turn"
+    assert "deny" in answer(f"cd '{ours}' && cargo test", IDLE_CARGO, 1, None), "a job that offload runs here must wait when this machine is full"
     del os.environ["MACHINE_LOAD_GATE_OFFLOAD"]
 assert not refused("offload 'cargo check && cargo test'", IDLE_CARGO, 1), "a job on the build server needs no turn here"
 assert refused("offload 'cargo check' && cargo test", IDLE_CARGO, 1), "a local job after it does"

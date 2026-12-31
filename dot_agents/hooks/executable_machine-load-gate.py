@@ -75,6 +75,10 @@ MOVABLE_COMMAND = re.compile(
     + r")",
     re.MULTILINE,
 )
+# `offload` takes the whole command line. So each step of it must be one that
+# can move, or a `cd`: a `cargo fmt`, a `git push` or an app start must stay here.
+STEP = re.compile(r"&&|\|\||;|\n")
+OPENING = re.compile(r"^(?:\(|(?:ba|z)?sh\s+-l?c\s+['\"])*\s*")
 
 # The quoted command of `offload` runs on the build server, not here.
 OFFLOADED = re.compile(r"(?<![\w-])offload\s+(?:'[^']*'|\"[^\"]*\")")
@@ -272,9 +276,9 @@ def push_runs_checks(command, folder):
 
 
 def can_offload(command, folder):
-    """`offload` accepts the repo, and it can run every heavy part of the command."""
-    heavy = [part.start() for part in HEAVY_COMMAND.finditer(command)]
-    if not heavy or not all(MOVABLE_COMMAND.match(command, start) for start in heavy) or not os.access(OFFLOAD, os.X_OK):
+    """`offload` accepts the repo, and it can run every step of the command."""
+    steps = [OPENING.sub("", step.strip()) for step in STEP.split(command) if step.strip()]
+    if not all(step.startswith("cd ") or MOVABLE_COMMAND.match(step) for step in steps) or not os.access(OFFLOAD, os.X_OK):
         return False
     change = CHANGE_FOLDER.search(command[:MOVABLE_COMMAND.search(command).end()])
     if change:
