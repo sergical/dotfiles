@@ -78,13 +78,14 @@ with tempfile.TemporaryDirectory() as folder:
     movable = (
         f"cd '{ours}' && cargo test", f"""bash -lc 'cd "{ours}" && cargo test'""", '(cd "$OURS" && cargo test)', 'cd "$PARENT"/"our repo" && cargo test',
         f"cd '{ours}' && mbx clippy --workspace && cargo nextest run", f"cd '{ours}' && pnpm --filter app exec playwright test --project=webkit", f"cd '{ours}' && pnpm --filter app run test:e2e",
+        ["bash", "-lc", f"cd '{ours}' && cargo test 2>&1 | tail -5"],
     )
     for command in movable:
         reply = answer(command, "", 9, offload, wait="600")
         assert "deny" in reply and "offload" in reply, f"must go to the build server, also when this machine is free: {command}"
     stays = (
         f"cd '{ours}' && pnpm test", f"cd '{ours}' && pnpm test; cargo check", f"cd '{ours}' && cargo build", "cd / && cargo test",
-        f"cd '{ours}' && cargo fmt --all && cargo test", f"cd '{ours}' && cargo test && git push", f"cd '{ours}' && cargo check && pnpm run tauri dev",
+        f"cd '{ours}' && cargo fmt --all && cargo test", f"cd '{ours}' && cargo test && git push", f"cd '{ours}' && cargo check && pnpm run tauri dev", f"cd '{ours}' && cargo check & pnpm run regen & wait",
     )
     for command in stays:
         assert "deny" not in answer(command, "", 9, offload), f"must run here when a turn is free: {command}"

@@ -77,7 +77,7 @@ MOVABLE_COMMAND = re.compile(
 )
 # `offload` takes the whole command line. So each step of it must be one that
 # can move, or a `cd`: a `cargo fmt`, a `git push` or an app start must stay here.
-STEP = re.compile(r"&&|\|\||;|\n")
+STEP = re.compile(r"&&|\|\||;|\n|(?<![>&])&(?![>&])")
 OPENING = re.compile(r"^(?:\(|(?:ba|z)?sh\s+-l?c\s+['\"])*\s*")
 
 # The quoted command of `offload` runs on the build server, not here.
@@ -277,7 +277,8 @@ def push_runs_checks(command, folder):
 
 def can_offload(command, folder):
     """`offload` accepts the repo, and it can run every step of the command."""
-    steps = [OPENING.sub("", step.strip()) for step in STEP.split(command) if step.strip()]
+    # Codex sends the shell and its `-lc` as lines of their own.
+    steps = [OPENING.sub("", step.strip()) for step in STEP.split(command) if step.strip() and not re.fullmatch(r"\s*(?:\S*/)?(?:ba|z)?sh|\s*-l?c", step)]
     if not all(step.startswith("cd ") or MOVABLE_COMMAND.match(step) for step in steps) or not os.access(OFFLOAD, os.X_OK):
         return False
     change = CHANGE_FOLDER.search(command[:MOVABLE_COMMAND.search(command).end()])
