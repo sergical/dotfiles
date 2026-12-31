@@ -102,3 +102,10 @@ not against the previous file as a required baseline. Use
 [Codex best practices](https://learn.chatgpt.com/docs/learn/best-practices) and
 [Claude Code best practices](https://code.claude.com/docs/en/best-practices).
 A context-loading check proves delivery, not that a rule improves task success.
+
+The rule about when to ask the owner has a counter. `~/.local/bin/owner-stops`
+reads T3 Code's local threads and prints, per week, how often an agent stopped
+with a `Needed from you` section, how many of those asks repeated an earlier
+one, and how long they waited. A weekly T3 Code scheduled task on the personal
+Mac runs it. When a stop was about something a revert undoes, that run fixes
+the rule that caused it, in the repo's rules or in the shared template.
