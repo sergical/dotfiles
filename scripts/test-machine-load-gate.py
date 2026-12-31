@@ -18,6 +18,7 @@ COMPILING_CARGO = IDLE_CARGO + "".join(
 
 
 def answer(command, processes, slots, offload="/nowhere", wait="0"):
+    """What the hook prints. With `offload=None`, MACHINE_LOAD_GATE_OFFLOAD stays as the caller set it."""
     with tempfile.TemporaryDirectory() as tmp:
         ps = Path(tmp, "ps")
         ps.write_text(f"#!/bin/sh\ncat <<'PS'\n{processes}PS\n")
@@ -28,8 +29,7 @@ def answer(command, processes, slots, offload="/nowhere", wait="0"):
             "XDG_CACHE_HOME": tmp,
             "MACHINE_LOAD_GATE_SLOTS": str(slots),
             "MACHINE_LOAD_GATE_WAIT": wait,
-            "MACHINE_LOAD_GATE_OFFLOAD_WAIT": "0",
-            "MACHINE_LOAD_GATE_OFFLOAD": offload,
+            **({"MACHINE_LOAD_GATE_OFFLOAD": str(offload)} if offload else {}),
         }
         result = subprocess.run(
             ["python3", "-I", str(HOOK)], input=json.dumps({"tool_input": {"command": command}}),
@@ -75,12 +75,25 @@ with tempfile.TemporaryDirectory() as folder:
     offload.write_text('#!/bin/sh\ncase $PWD in */"our repo") exit 0 ;; esac\nexit 1\n')
     offload.chmod(0o755)
     os.environ["OURS"], os.environ["PARENT"] = str(ours), folder
-    for command in (f"cd '{ours}' && cargo test", f"""bash -lc 'cd "{ours}" && cargo test'""", '(cd "$OURS" && cargo test)', 'cd "$PARENT"/"our repo" && cargo test'):
-        started = time.time()
-        assert "build server" in answer(command, IDLE_CARGO, 1, offload, wait="600"), f"must offer the build server: {command}"
-        assert time.time() - started < 5, "a job for the build server must not wait for the long limit"
-    for command in (f"cd '{ours}' && pnpm test", f"cd '{ours}' && pnpm test; cargo check", "cd / && cargo test"):
-        assert "build server" not in answer(command, IDLE_CARGO, 1, offload), f"must not offer the build server: {command}"
+    movable = (
+        f"cd '{ours}' && cargo test", f"""bash -lc 'cd "{ours}" && cargo test'""", '(cd "$OURS" && cargo test)', 'cd "$PARENT"/"our repo" && cargo test',
+        f"cd '{ours}' && mbx clippy --workspace && cargo nextest run", f"cd '{ours}' && pnpm --filter app exec playwright test --project=webkit", f"cd '{ours}' && pnpm --filter app run test:e2e",
+        ["bash", "-lc", f"cd '{ours}' && cargo test 2>&1 | tail -5"],
+    )
+    for command in movable:
+        reply = answer(command, "", 9, offload, wait="600")
+        assert "deny" in reply and "offload" in reply, f"must go to the build server, also when this machine is free: {command}"
+    stays = (
+        f"cd '{ours}' && pnpm test", f"cd '{ours}' && pnpm test; cargo check", f"cd '{ours}' && cargo build", "cd / && cargo test",
+        f"cd '{ours}' && cargo fmt --all && cargo test", f"cd '{ours}' && cargo test && git push", f"cd '{ours}' && cargo check && pnpm run tauri dev", f"cd '{ours}' && cargo check & pnpm run regen & wait",
+    )
+    for command in stays:
+        assert "deny" not in answer(command, "", 9, offload), f"must run here when a turn is free: {command}"
+    # `offload` runs a job here with this setting. It must wait for a turn like any other job.
+    os.environ["MACHINE_LOAD_GATE_OFFLOAD"] = "/dev/null"
+    assert "deny" not in answer(f"cd '{ours}' && cargo test", "", 9, None), "a job that offload runs here must get a free turn"
+    assert "deny" in answer(f"cd '{ours}' && cargo test", IDLE_CARGO, 1, None), "a job that offload runs here must wait when this machine is full"
+    del os.environ["MACHINE_LOAD_GATE_OFFLOAD"]
 assert not refused("offload 'cargo check && cargo test'", IDLE_CARGO, 1), "a job on the build server needs no turn here"
 assert refused("offload 'cargo check' && cargo test", IDLE_CARGO, 1), "a local job after it does"
 with tempfile.TemporaryDirectory() as folder:
