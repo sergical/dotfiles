@@ -93,8 +93,8 @@ finding just to end the review.
 {{/* why: from sol-loop (read 2026-12-29). Review fixes can grow a small PR
 into one the user did not ask for. The test rule in the brief, a likely break
 that the current checks miss, is from the same version. */ -}}
-If review fixes make the PR much bigger, stop and ask the user before doing
-more.
+If review fixes make the PR much bigger, split off independent work into a new PR. Merge
+the original only after its blockers are fixed and its checks pass.
 
 {{/* why: the user does not read code, so something must remove code nobody
 needs. The old automatic simplify pass ran on every change: 36 of 64 clear
@@ -119,5 +119,7 @@ approval" are from sol-loop. */ -}}
   or concurrency. After round 1, the reviewer checks only the changed code and
   the open findings.
 - A push that only merges the base branch is not a new round.
-- If findings are still open at the end, give them to the user. Running out of
-  rounds is not approval.
+- If findings are still open at the end, fix the ones that normal use hits and
+  file the rest as one follow-up issue. An open `blocker` means the change
+  does not merge. Running out of rounds is not approval, and it is not a
+  question for the user.

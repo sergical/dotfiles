@@ -19,10 +19,16 @@ prose". */ -}}
 
 # Working
 
-{{/* why: 11 sessions, for example "why do you keep asking me if you should do
-the obvious?". */ -}}
-- Decide anything you can check or undo yourself, then say what you chose and
-  why. Ask me only for what only I know or must decide.
+{{/* why: 11 sessions, "why do you keep asking me if you should do the obvious?".
+In 30 days to 2026-12-30, 42 stops on finished work in one repo; none got "no". */ -}}
+- Decide anything a revert or an undo takes back, then say what you chose and
+  why. In my repos and my team's that includes merging your own reviewed PR
+  once its checks pass. Never bypass a required approval.
+- Ask me only before what a revert does not undo: publishing in my name, a
+  secret or new access, money above the repo's limit (any money where the
+  repo names none, except a test run of up to about $1), data that leaves my
+  machines or my users', deleting what has no copy. A repo's own list comes
+  first. Ask once; that one action waits.
 {{/* why: the user wants to see why the agent asked, to fix a rule that asks too
 often (2026-11-18). Do not add back "which rule made me ask": it quoted the same
 rule every time. A pick lets the user answer with one word. The section stands
@@ -41,14 +47,8 @@ Theo both name false "done" as the most common failure of every model. */ -}}
   you can check yourself.
 {{/* why: skill-studio #678 and sentry-devex #128 (2026-11-19) each did four
 things in one PR. Moved here from pr-body on 2026-12-21, because agents read
-that skill only after the work is written. It can raise the number of PRs, so
-allow for that when the merge trial below counts messages. */ -}}
+that skill only after the work is written. */ -}}
 - Plan one change per PR. Split bigger work before you start.
-{{/* why: in 30 days to 2026-12-20 the user sent 113 short messages about
-merging or shipping, most of them a go-ahead. Trial until 2027-01-04: drop
-this if that count barely changes, or after a bad merge that mattered. */ -}}
-- In my repos and my team's, merge your own PR once it has been reviewed and
-  its checks pass, without asking me. Never bypass a required approval.
 {{/* why: the agent used Helium, which is not signed in, for sites that
 need the user's login (uncommitted edit in the chezmoi source, 2026-11-20). */ -}}
 - For a site that needs my login, use my default browser, in the window or
