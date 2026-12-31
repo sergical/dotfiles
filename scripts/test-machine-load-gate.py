@@ -10,19 +10,22 @@ from pathlib import Path
 
 HOOK = Path(__file__).parent.parent / "dot_agents/hooks/executable_machine-load-gate.py"
 CARGO = "/t/bin/cargo --config build.target-dir=/w/target test --workspace"
-IDLE_CARGO = f"10 1 01:00 /b/mbx test --workspace\n11 10 01:00 {CARGO}\n"
+IDLE_CARGO = f"10 1 0.0 01:00 /b/mbx test --workspace\n11 10 0.0 01:00 {CARGO}\n"
 COMPILING_CARGO = IDLE_CARGO + "".join(
-    f"{pid} 11 00:05 /c/mbx-rustc rustc --crate-name a\n{pid + 1} {pid} 00:05 /t/bin/rustc --crate-name a\n"
+    f"{pid} 11 0.0 00:05 /c/mbx-rustc rustc --crate-name a\n{pid + 1} {pid} 90.0 00:05 /t/bin/rustc --crate-name a\n"
     for pid in (12, 14, 16)
 )
 
 
-def answer(command, processes, slots, offload="/nowhere", wait="0"):
+def answer(command, processes, slots, offload="/nowhere", wait="0", pressure=1):
     """What the hook prints. With `offload=None`, MACHINE_LOAD_GATE_OFFLOAD stays as the caller set it."""
     with tempfile.TemporaryDirectory() as tmp:
         ps = Path(tmp, "ps")
         ps.write_text(f"#!/bin/sh\ncat <<'PS'\n{processes}PS\n")
         ps.chmod(0o755)
+        sysctl = Path(tmp, "sysctl")
+        sysctl.write_text(f"#!/bin/sh\necho {pressure}\n")
+        sysctl.chmod(0o755)
         env = {
             **os.environ,
             "PATH": f"{tmp}:{os.environ['PATH']}",
@@ -38,19 +41,37 @@ def answer(command, processes, slots, offload="/nowhere", wait="0"):
     return result.stdout
 
 
-def refused(command, processes, slots):
-    return "deny" in answer(command, processes, slots)
+def refused(command, processes, slots, pressure=1):
+    return "deny" in answer(command, processes, slots, pressure=pressure)
 
 
 assert refused("cargo test", IDLE_CARGO, 1), "a cargo test behind mbx must hold a turn"
 assert not refused("cargo test", COMPILING_CARGO, 2), "one cargo build must hold one turn"
-clippy = "10 1 01:00 /t/bin/cargo-clippy clippy --workspace\n11 10 01:00 /t/bin/cargo check --workspace\n"
+clippy = "10 1 0.0 01:00 /t/bin/cargo-clippy clippy --workspace\n11 10 0.0 01:00 /t/bin/cargo check --workspace\n"
 assert refused("cargo test", clippy, 1) and not refused("cargo test", clippy, 2), "one clippy must hold one turn"
-BLOOD = "20 1 00:30 blood build app.main -o out/app\n"
-FLOW = "30 1 05:00 /bin/zsh -c sh checks/flow.sh out/app\n31 30 05:00 sh checks/flow.sh out/app\n"
+BLOOD = "20 1 0.0 00:30 blood build app.main -o out/app\n"
+FLOW = "30 1 0.0 05:00 /bin/zsh -c sh checks/flow.sh out/app\n31 30 0.0 05:00 sh checks/flow.sh out/app\n"
 for name, processes in (("blood build", BLOOD), ("flow check", FLOW)):
     assert refused("cargo test", processes, 1), f"a running {name} must hold a turn"
     assert not refused("cargo test", processes, 2), f"a running {name} must hold only one turn"
+# The full check as `ps` showed it after 1 h 46 min: its own processes idle, the ones it started work.
+LONG_FLOW = (
+    "30 1 0.0 01:46:36 /bin/zsh -c cd ../step && . ./env.sh && sh checks/flow.sh out/app\n"
+    "31 30 0.0 01:46:36 /usr/bin/time -l env CUTS_WORKERS=3 sh checks/flow.sh out/app\n"
+    "32 31 0.0 01:46:36 sh checks/flow.sh out/app\n"
+    "33 32 0.0 00:02 python3 checks/cuts.py\n34 33 7.1 00:01 out/app run\n35 33 5.4 00:01 out/app run\n"
+)
+assert refused("cargo test", LONG_FLOW, 1), "a job that still works after 30 minutes must keep its turn"
+assert not refused("cargo test", LONG_FLOW, 2), "and it must hold only one turn"
+FORGOTTEN = "40 1 0.0 01-13:11:06 node /w/node_modules/vitest/vitest.mjs\n41 40 0.0 01-13:11:06 node (vitest)\n"
+assert not refused("cargo test", FORGOTTEN, 1), "an old job that uses no CPU must not hold a turn"
+TWO_JOBS = BLOOD + FLOW
+assert not refused("cargo test", TWO_JOBS, 3), "with enough memory, every turn counts"
+assert refused("cargo test", TWO_JOBS, 3, pressure=2), "short of memory, 3 turns become 2"
+assert refused("cargo test", BLOOD, 3, pressure=4), "critically short of memory, one job runs"
+for pressure in (2, 4):
+    for slots in (1, 3):
+        assert not refused("cargo test", "", slots, pressure), "one job must always get through"
 for heavy in (". ./env.sh; blood build app.main | tail -1", '"$PWD/.toolchain/blood/bin/blood" test core/change', "/bin/sh checks/flow.sh out/app", "KEEP=1 checks/flow.sh", "mbx clippy", "pnpm test; git status"):
     assert refused(heavy, BLOOD, 1), f"must wait for a turn: {heavy}"
 for light in ("blood --version", "sh -n checks/flow.sh", "git commit -m 'blood build is faster'"):
