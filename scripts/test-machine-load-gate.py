@@ -107,6 +107,7 @@ with tempfile.TemporaryDirectory() as folder:
         (f"cd '{ours}' && mbx clippy --workspace && cargo nextest run", "mbx clippy --workspace|cargo nextest run"), (f"cd '{ours}' && pnpm --filter app run test:e2e", "pnpm --filter app run test:e2e"),
         (f"cd '{ours}' && E2E_PORT=1 pnpm --filter app exec playwright test --project=webkit | tail", "E2E_PORT=1 pnpm --filter app exec playwright test --project=webkit"),
         (["bash", "-lc", f"cd '{ours}' && cargo test 2>&1 | tail -5"], "cargo test"),
+        (f"cd '{ours}' && {{ time pnpm run check; }} > check.log 2>&1", "pnpm run check"),
         (f"""cd '{ours}'; D=/tmp/out; cargo test --workspace one_test > "$D/map.log" 2>&1; rc=$?; grep -E "a|b" "$D/map.log" | tail -6; exit $rc""", "cargo test --workspace one_test"),
         (f"cd '{ours}' && cargo fmt --all && time cargo test -- 'a; b' && git push", "cargo test -- 'a; b'"),
         (f"cd '{ours}' && cargo nextest run -E 'test(name)' &> test.log; grep FAILED test.log", "cargo nextest run -E 'test(name)'"),

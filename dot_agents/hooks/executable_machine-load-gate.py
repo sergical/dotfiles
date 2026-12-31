@@ -11,7 +11,8 @@ When macOS reports that memory is short, about half of SLOTS count, and one
 when it is critically short. One job can always run.
 If it still has no turn after MAX_WAIT seconds, the hook refuses the command
 and tells the agent what is running. Any other command passes at once.
-A Rust test, check or lint and a browser test run on a build server first, in
+A Rust test, check or lint, a browser test and a package script named `check`
+or `check:fast` run on a build server first, in
 a repo that `offload` accepts: the hook refuses the command at once and says
 to put that part of it in `offload '...'`. The rest of the command, such as a
 redirect to a log file or a `grep`, stays as it is and runs here. `offload`
@@ -81,6 +82,8 @@ MOVABLE_COMMAND = re.compile(
     + r"(?:cargo|mbx)\s+(?:\+\S+\s+)?(?:test|check|clippy|nextest)\b"
     + r"|(?:" + RUNNER + r")?playwright\s+test\b"
     + r"|" + RUNNER + r"(?:test:)?e2e(?=[\s\'\");&|]|$)"
+    # A repo's whole check, which runs the Rust lint and tests among others.
+    + r"|" + RUNNER + r"check(?::fast)?(?=[\s\'\");&|]|$)"
     + r")",
     re.MULTILINE,
 )
@@ -88,7 +91,7 @@ MOVABLE_COMMAND = re.compile(
 # first redirect, pipe or closing bracket. A word such as `time` stays in front.
 STEP = re.compile(r"&&|\|\||;|\n|(?<![>&])&(?![>&])")
 QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
-OPENING = re.compile(r"^[\s(]*(?:(?:then|do|else|time|exec|caffeinate(?:\s+-\w+)*)\s+)*")
+OPENING = re.compile(r"^[\s({]*(?:(?:then|do|else|time|exec|caffeinate(?:\s+-\w+)*)\s+)*")
 TEST_END = re.compile(r"\s*(?:\d*[<>]|&>)|[|)]")
 # After these the test may read a setting that the build server does not get.
 SETS_ENVIRONMENT = re.compile(r"(?:export|source|\.|set\s+-a|declare\s+-x|typeset\s+-x)(?:\s|$)")
@@ -389,8 +392,8 @@ def main():
     tests = movable_tests(command, payload.get("cwd"))
     if tests:
         refuse(cursor, (
-            "This command did not run. In this repo, Rust tests, checks and lints "
-            "and browser tests go through offload, which runs them on a build "
+            "This command did not run. In this repo, Rust tests, checks and lints, "
+            "browser tests and the check script go through offload, which runs them on a build "
             "server, because other agents share this machine. Run the same command "
             "again with only this change:\n"
             + "".join(f"  replace: {test}\n  with:    offload {quote(test)}\n" for test in tests)
