@@ -62,7 +62,7 @@ LONG_FLOW = (
     "32 31 0.0 01:46:36 sh checks/flow.sh out/app\n"
     "33 32 0.0 00:02 python3 checks/cuts.py\n34 33 7.1 00:01 out/app run\n35 33 5.4 00:01 out/app run\n"
 )
-assert refused("cargo test", LONG_FLOW, 1), "a job that still works after 30 minutes must keep its turn"
+assert "deny" in answer("cargo test", LONG_FLOW, 1, wait="6"), "a job that still works after 30 minutes must keep its turn"
 assert not refused("cargo test", LONG_FLOW, 2), "and it must hold only one turn"
 FORGOTTEN = "40 1 0.0 01-13:11:06 node /w/node_modules/vitest/vitest.mjs\n41 40 0.0 01-13:11:06 node (vitest)\n"
 assert refused("cargo test", FORGOTTEN, 1), "one quiet moment must not cost an old job its turn"
