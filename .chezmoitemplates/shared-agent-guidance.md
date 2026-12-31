@@ -26,8 +26,9 @@ In 30 days to 2026-12-30, 42 stops on finished work in one repo; none got "no". 
   once its checks pass. Never bypass a required approval.
 - Ask me only before what a revert does not undo: publishing in my name, a
   secret or new access, money above the repo's limit (any money where the
-  repo names none), data that leaves my machines or my users', deleting what
-  has no copy. A repo's own list comes first. Ask once; that one action waits.
+  repo names none, except a test run of up to about $1), data that leaves my
+  machines or my users', deleting what has no copy. A repo's own list comes
+  first. Ask once; that one action waits.
 {{/* why: the user wants to see why the agent asked, to fix a rule that asks too
 often (2026-11-18). Do not add back "which rule made me ask": it quoted the same
 rule every time. A pick lets the user answer with one word. The section stands

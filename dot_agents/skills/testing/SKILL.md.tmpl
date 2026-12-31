@@ -34,9 +34,8 @@ priority alerts while we test? ... why not confirm everything end to end"
 1. **Each main user flow, end to end, against the real app**: the real build,
    the real UI or API, real storage. One test per flow, written the way a user
    does it. Prefer real services, in their test or sandbox mode when they
-   have one, over mocks. Test runs are the one exception to the money
-   rule in the shared instructions: a few cents per run needs no question.
-   Ask before a run costs more than about $1 or messages a real person.
+   have one, over mocks. A few cents per run is fine. Ask before a run costs
+   more than about $1 or messages a real person.
 2. **A rule that must always hold** (a round trip gives back the input, a
    second run changes nothing, a total is never negative): one property test
    with random inputs, instead of a few hand-picked examples.
