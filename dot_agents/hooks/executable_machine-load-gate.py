@@ -36,9 +36,11 @@ OFFLOAD = os.path.expanduser(os.environ.get("MACHINE_LOAD_GATE_OFFLOAD") or "~/.
 POLL = 4
 # A job older than this that uses no CPU is a watcher or is stuck. It must not
 # hold a turn forever. A full check can work for hours, so one that still uses
-# this much of a core, with all the processes it started, keeps its turn.
+# this much of a core, with all the processes it started, keeps its turn. It
+# loses the turn after it was seen idle for IDLE_FOR seconds, not at one quiet moment.
 MAX_JOB_AGE = 30 * 60
 WORKING_CPU = 1.0
+IDLE_FOR = int(os.environ.get("MACHINE_LOAD_GATE_IDLE") or 60)
 # A job that just got a turn does not show in `ps` yet. Count it for this long.
 RESERVATION_AGE = 12
 STATE = os.path.join(
@@ -182,14 +184,22 @@ def running_jobs():
         if pid != parent:
             children.setdefault(parent, []).append(pid)
 
-    def working(pid):
-        """The job's own process often idles while the ones it started work."""
-        total, tree = 0.0, [pid]
+    idle = set()
+
+    def gave_up(job, age):
+        """An old job that was idle for a while. Its own process often idles while the ones it started work."""
+        total, tree = 0.0, [job]
         while tree:
             pid = tree.pop()
             total += cpu[pid]
             tree += children.get(pid, [])
-        return total >= WORKING_CPU
+        if age <= MAX_JOB_AGE or total >= WORKING_CPU:
+            return False
+        idle.add(f"{job}.idle")
+        seen = os.path.join(STATE, f"{job}.idle")
+        if not os.path.exists(seen):
+            open(seen, "w").close()
+        return time.time() - os.path.getmtime(seen) >= IDLE_FOR
 
     jobs = []
     parents = {}
@@ -199,17 +209,22 @@ def running_jobs():
         parents[pid] = parent
         age = seconds(etime)
         if RUSTC.search(command):
-            rustc[pid] = age
+            if not gave_up(pid, age):
+                rustc[pid] = age
             continue
-        if WATCHER.search(command) or SHELL.search(command) or age > MAX_JOB_AGE and not working(pid):
+        if WATCHER.search(command) or SHELL.search(command):
             continue
         if CARGO.search(command):
-            cargo[pid] = (age, command) if CARGO_JOB.search(command) else None
+            cargo[pid] = (age, command) if CARGO_JOB.search(command) and not gave_up(pid, age) else None
             continue
         for kind, pattern in JOBS:
             if pattern.search(command):
-                jobs.append((kind, age, command))
+                if not gave_up(pid, age):
+                    jobs.append((kind, age, command))
                 break
+    for name in os.listdir(STATE):
+        if name.endswith(".idle") and name not in idle:
+            os.unlink(os.path.join(STATE, name))
     # One cargo command runs many rustc processes, and `cargo clippy` runs a
     # `cargo check`. Count the command once.
     builds = {}

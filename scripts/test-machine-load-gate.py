@@ -32,6 +32,7 @@ def answer(command, processes, slots, offload="/nowhere", wait="0", pressure=1):
             "XDG_CACHE_HOME": tmp,
             "MACHINE_LOAD_GATE_SLOTS": str(slots),
             "MACHINE_LOAD_GATE_WAIT": wait,
+            "MACHINE_LOAD_GATE_IDLE": "1",
             **({"MACHINE_LOAD_GATE_OFFLOAD": str(offload)} if offload else {}),
         }
         result = subprocess.run(
@@ -64,10 +65,12 @@ LONG_FLOW = (
 assert refused("cargo test", LONG_FLOW, 1), "a job that still works after 30 minutes must keep its turn"
 assert not refused("cargo test", LONG_FLOW, 2), "and it must hold only one turn"
 FORGOTTEN = "40 1 0.0 01-13:11:06 node /w/node_modules/vitest/vitest.mjs\n41 40 0.0 01-13:11:06 node (vitest)\n"
-assert not refused("cargo test", FORGOTTEN, 1), "an old job that uses no CPU must not hold a turn"
+assert refused("cargo test", FORGOTTEN, 1), "one quiet moment must not cost an old job its turn"
+assert "deny" not in answer("cargo test", FORGOTTEN, 1, wait="6"), "an old job that stays idle must not hold a turn"
 TWO_JOBS = BLOOD + FLOW
 assert not refused("cargo test", TWO_JOBS, 3), "with enough memory, every turn counts"
 assert refused("cargo test", TWO_JOBS, 3, pressure=2), "short of memory, 3 turns become 2"
+assert not refused("cargo test", BLOOD, 3, pressure=2), "and the second of them is free"
 assert refused("cargo test", BLOOD, 3, pressure=4), "critically short of memory, one job runs"
 for pressure in (2, 4):
     for slots in (1, 3):
