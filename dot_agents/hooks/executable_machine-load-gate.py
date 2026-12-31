@@ -300,7 +300,7 @@ def movable_tests(command, folder):
         test = command[at:cut.start() if cut else stop].strip()
         # The build server does not know this shell's variables, so `$t` stays here.
         # In single quotes, as in `-E 'test(name)'`, these are plain characters.
-        if MOVABLE_COMMAND.match(test) and not re.search(r"[$`(){}\\]", re.sub(r"'[^']*'", "", test)) and test not in tests:
+        if MOVABLE_COMMAND.match(test) and not re.search(r"[$`(){}\\]", QUOTED.sub(lambda quoted: quoted.group() if quoted.group()[0] == '"' else "", test)) and test not in tests:
             tests.append(test)
         at = step.end() if step else stop
     if not tests:

@@ -3,6 +3,7 @@
 
 import json
 import os
+import re
 import shlex
 import subprocess
 import tempfile
@@ -88,15 +89,17 @@ with tempfile.TemporaryDirectory() as folder:
     )
     for command, tests in movable:
         reply = answer(command, "", 9, offload, wait="600")
-        for test in tests.split("|"):
-            wrapped = f'"{test}"' if "'" in test else shlex.quote(test)
-            assert "deny" in reply and json.dumps(f"offload {wrapped}\n")[1:-1] in reply, f"must send `{test}` to the build server, also when this machine is free: {command}"
-            command = command.replace(test, f"offload {wrapped}") if isinstance(command, str) else command
+        assert "deny" in reply, f"must go to the build server, also when this machine is free: {command}"
+        asked = re.findall(r"^  replace: (.*)\n  with:    (.*)$", json.loads(reply)["hookSpecificOutput"]["permissionDecisionReason"], re.M)
+        assert [shlex.split(wrapped) for _, wrapped in asked] == [["offload", test] for test in tests.split("|")], f"must send only `{tests}` to the build server: {command}"
+        for test, wrapped in asked if isinstance(command, str) else ():
+            command = command.replace(test, wrapped)
         assert isinstance(command, list) or "deny" not in answer(command, IDLE_CARGO, 1, offload), f"the command that the hook asked for must run: {command}"
     stays = (
         f"cd '{ours}' && pnpm test", f"cd '{ours}' && pnpm test; cargo build", f"cd '{ours}' && cargo build", "cd / && cargo test",
         f"cd '{ours}' && export SNAPSHOTS=new && cargo test", f"cd '{ours}' && for t in a b; do cargo test $t; done", f"""bash -lc 'cd "{ours}" && cargo test'""",
         f"cd '{ours}' && git commit -m 'Fix it; cargo test passes'", f"cd '{ours}' && UPDATE_GOLDENS=1 \\\n  cargo test",
+        f"""cd '{ours}' && name=Settings; pnpm exec playwright test -g "opens '$name'\"""",
     )
     for command in stays:
         assert "deny" not in answer(command, "", 9, offload), f"must run here when a turn is free: {command}"
