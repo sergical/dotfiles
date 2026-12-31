@@ -50,31 +50,37 @@ for at, tid, count, hours, text in sorted(s for s in stops if s[0] >= now - dt.t
 
 parse = lambda text: dt.datetime.fromisoformat(text.replace('Z', '+00:00'))
 info = {tid: json.loads(p) for tid, p in db.execute('select thread_id, payload_json from orchestration_v2_projection_threads')}
-wrote, first = {}, {}
+wrote, told = {}, {}  # what the owner wrote, and what other threads sent
 for tid, at, payload in db.execute("select thread_id, created_at, payload_json from orchestration_v2_projection_messages where role = 'user' order by created_at"):
     data = json.loads(payload)
-    first.setdefault(tid, (parse(at), data.get('senderThreadId')))
     if data.get('createdBy') == 'user':
         wrote.setdefault(tid, []).append(parse(at))
+    elif data.get('senderThreadId'):
+        told.setdefault(tid, []).append((parse(at), data['senderThreadId']))
 
 def asked(tid, before, depth=0):
     """The owner's last message before `before`, here or up the chain of threads."""
     earlier = [at for at in wrote.get(tid, []) if at <= before]
     if earlier or depth > 6:
         return earlier[-1] if earlier else None
-    started, sender = first.get(tid, (before, None))
-    parent = sender or (info.get(tid, {}).get('lineage') or {}).get('parentThreadId')
-    return asked(parent, min(before, started), depth + 1) if parent and parent != tid else None
+    sent = told.get(tid, [])
+    parent = sent[0][1] if sent else (info.get(tid, {}).get('lineage') or {}).get('parentThreadId')
+    if not parent or parent == tid:
+        return None
+    # The parent can pass on a later request too: count from its last message here.
+    passed_on = [at for at, sender in sent if sender == parent and at <= before]
+    return asked(parent, passed_on[-1] if passed_on else before, depth + 1)
 
-merges = {}
+# The thread that created the pull request counts; a later link from another thread does not.
+links = {}
 for tid, thread in info.items():
     for pr in thread.get('pullRequests') or []:
-        done = (pr.get('snapshot') or {}).get('mergedAt')
-        if done and pr['source'] in ('created', 'agent') and about.search(pr['repository']):
-            start = asked(tid, parse(pr['linkedAt']))
-            old = merges.get(pr['url'])
-            best = max((at for at in (start, old and old[1]) if at), default=None)
-            merges[pr['url']] = (parse(done), best, pr['snapshot']['title'])
+        if pr['source'] in ('created', 'agent') and about.search(pr['repository']) and (pr.get('snapshot') or {}).get('mergedAt'):
+            links.setdefault(pr['url'], []).append((pr['source'] != 'created', parse(pr['linkedAt']), tid, pr['snapshot']))
+merges = {}
+for url, found in links.items():
+    _, opened, tid, snapshot = min(found, key=lambda link: link[:3])
+    merges[url] = (parse(snapshot['mergedAt']), asked(tid, opened), snapshot['title'])
 hours = lambda row: (row[0] - row[1]).total_seconds() / 3600
 print('\nFrom your message to the merge\nweek of    merged here  traced  median hours  slowest tenth')
 for week in range(weeks, 0, -1):
