@@ -19,9 +19,10 @@ threads = {}
 for tid, role, at, payload in db.execute("select thread_id, role, created_at, payload_json from orchestration_v2_projection_messages where created_at >= ? and streaming = 0 order by thread_id, created_at", (since,)):
     data = json.loads(payload)
     threads.setdefault(tid, []).append((dt.datetime.fromisoformat(at.replace('Z', '+00:00')), role, data.get('createdBy'), data.get('text') or ''))
+db.close()
 stops = []
 for tid, messages in threads.items():
-    if not about.search(titles.get(tid, '') + ' '.join(m[3][:3000] for m in messages[:40])):
+    if not (about.search(titles.get(tid, '')) or any(about.search(m[3]) for m in messages)):
         continue
     if not any(m[1] == 'user' and m[2] == 'user' for m in messages):
         continue  # the owner never wrote here: an agent's thread
