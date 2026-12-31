@@ -93,8 +93,8 @@ finding just to end the review.
 {{/* why: from sol-loop (read 2026-12-29). Review fixes can grow a small PR
 into one the user did not ask for. The test rule in the brief, a likely break
 that the current checks miss, is from the same version. */ -}}
-If review fixes make the PR much bigger, land the reviewed part and move the
-rest to a new PR.
+If review fixes make the PR much bigger, split off independent work into a new PR. Merge
+the original only after its blockers are fixed and its checks pass.
 
 {{/* why: the user does not read code, so something must remove code nobody
 needs. The old automatic simplify pass ran on every change: 36 of 64 clear

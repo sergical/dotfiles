@@ -22,7 +22,7 @@ Act only on checks and comments newer than the latest push. Verify every bot fin
 - Fix real bugs in the intended case and CI failures with the smallest change, re-checking before you push.
 - Reply with a written reason when declining false positives or nits, and resolve the thread.
 - Keep the PR scoped to the user's goal. List out-of-scope improvements or rare-case ideas as follow-ups instead of expanding the diff.
-- If review fixes make the PR much bigger, land the reviewed part and move the rest to a new PR.
+- If review fixes make the PR much bigger, split off independent work into a new PR. Merge the original only after its blockers are fixed and its checks pass.
 - Treat advisory bots (such as CodeRabbit when non-required) on their merits, and do not hold a merge waiting on optional bots.
 
 ## Base branch and merging

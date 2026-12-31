@@ -13,7 +13,7 @@ Under "full send", the user grants permission to:
 - Force-push the PR's own branch with `--force-with-lease` after a rebase.
 - Merge the PR once the merge gate passes.
 
-This grant does **not** authorize unasked-for production writes outside the repo, deleting user data, closing unrelated PRs, or force-pushing other branches.
+This grant does **not** authorize unasked-for production writes outside the repo, deleting user data, closing unrelated PRs, or force-pushing other branches. What the shared rules say waits for the user (publishing in their name, a secret or new access, money above the repo's limit, data that leaves, deleting what has no copy) waits at every step, not only at the merge.
 
 ## Steps
 
@@ -21,7 +21,7 @@ This grant does **not** authorize unasked-for production writes outside the repo
 2. **Prove it directly.** Observe real evidence in this session: reproduce failures before/after, run the repository checks that cover touched code, and exercise the running app/CLI/UI (green mocked tests alone do not prove UX).
 3. **Run independent review.** Read and follow the `diff-review` skill (cross-provider review).
 4. **Open or update the PR.** Rebase onto the latest default branch first if needed, open the PR using the `pr-body` skill, and link it to the T3 Code thread (`link_pull_request`).
-5. **Check local merge risk before enabling auto-merge.** If the repository has `scripts/gate/gate`, run `scripts/gate/gate risk --json` against the base branch. If `tier` is `stop`, or the change is one a revert does not undo (a public release, a secret or new access, spending real money, data that leaves the machine, deleting what has no copy), and the user did **not** explicitly ask for that specific change in this thread, switch to `full-stop` instead of merging. Anything a revert undoes merges.
+5. **Check local merge risk before enabling auto-merge.** If the repository has `scripts/gate/gate`, run `scripts/gate/gate risk --json` against the base branch. If `tier` is `stop`, or the change is one a revert does not undo (a public release, a secret or new access, spending money above the repo's limit, data that leaves the machine, deleting what has no copy), and the user did **not** explicitly ask for that specific change in this thread, switch to `full-stop` instead of merging.
 6. **Babysit CI and bots.** Follow the `babysit-pr` skill (`watch_pull_request`). Fix real CI failures and valid bot findings, re-proving before each push.
 7. **Merge.** Once all required checks are green, review threads are resolved, the branch is mergeable (`CLEAN`, and rebased if `BEHIND` on overlapping trunk changes), merge through branch protection using the repo's normal merge method. Never use `--admin` or bypasses without the user's explicit go-ahead in chat.
 8. **Report.** Summarize the PR link, merge commit, direct proof observed, and any decisions made for the user.
