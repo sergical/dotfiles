@@ -13,8 +13,10 @@ If it still has no turn after MAX_WAIT seconds, the hook refuses the command
 and tells the agent what is running. Any other command passes at once.
 A Rust test, check or lint and a browser test run on a build server first, in
 a repo that `offload` accepts: the hook refuses the command at once and says
-to run it with `offload`. `offload` runs it on this machine when the build
-server cannot take it, and then asks this hook for a turn.
+to put that part of it in `offload '...'`. The rest of the command, such as a
+redirect to a log file or a `grep`, stays as it is and runs here. `offload`
+runs the test on this machine when the build server cannot take it, and then
+asks this hook for a turn.
 A `git push` counts as heavy when the repo's pre-push hook runs a heavy command.
 
 The hook never blocks on its own errors: if it fails, the command runs.
@@ -82,10 +84,15 @@ MOVABLE_COMMAND = re.compile(
     + r")",
     re.MULTILINE,
 )
-# `offload` takes the whole command line. So each step of it must be one that
-# can move, or a `cd`: a `cargo fmt`, a `git push` or an app start must stay here.
+# Only the test part of a step goes in `offload '...'`: the words up to the
+# first redirect, pipe or closing bracket. A word such as `time` stays in front.
 STEP = re.compile(r"&&|\|\||;|\n|(?<![>&])&(?![>&])")
-OPENING = re.compile(r"^(?:\(|(?:ba|z)?sh\s+-l?c\s+['\"])*\s*")
+QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
+OPENING = re.compile(r"^[\s(]*(?:(?:then|do|else|time|exec|caffeinate(?:\s+-\w+)*)\s+)*")
+TEST_END = re.compile(r"\s*(?:\d*[<>]|&>)|[|)]")
+# After these the test may read a setting that the build server does not get.
+SETS_ENVIRONMENT = re.compile(r"(?:export|source|\.|set\s+-a|declare\s+-x|typeset\s+-x)(?:\s|$)")
+SHELL_IN_QUOTES = re.compile(r"\b(?:ba|z)?sh\s+-l?c\s+['\"]")
 
 # The quoted command of `offload` runs on the build server, not here.
 OFFLOADED = re.compile(r"(?<![\w-])offload\s+(?:'[^']*'|\"[^\"]*\")")
@@ -323,19 +330,41 @@ def push_runs_checks(command, folder):
         return bool(HEAVY_COMMAND.search(text.read()))
 
 
-def can_offload(command, folder):
-    """`offload` accepts the repo, and it can run every step of the command."""
-    # Codex sends the shell and its `-lc` as lines of their own.
-    steps = [OPENING.sub("", step.strip()) for step in STEP.split(command) if step.strip() and not re.fullmatch(r"\s*(?:\S*/)?(?:ba|z)?sh|\s*-l?c", step)]
-    if not all(step.startswith("cd ") or MOVABLE_COMMAND.match(step) for step in steps) or not os.access(OFFLOAD, os.X_OK):
-        return False
-    change = CHANGE_FOLDER.search(command[:MOVABLE_COMMAND.search(command).end()])
+def movable_tests(command, folder):
+    """The test parts of the command that `offload` can run, if it accepts the repo."""
+    # A line that ends with `\` goes on, and its first part may hold a setting.
+    if SHELL_IN_QUOTES.search(command) or "\\\n" in command or not os.access(OFFLOAD, os.X_OK):
+        return []
+    # A `;` in quotes does not end a step, so hide quoted text while splitting.
+    plain = QUOTED.sub(lambda quoted: "x" * len(quoted.group()), command)
+    tests = []
+    at = 0
+    for step in [*STEP.finditer(plain), None]:
+        stop = step.start() if step else len(plain)
+        at += OPENING.match(plain[at:stop]).end()
+        if SETS_ENVIRONMENT.match(plain, at, stop):
+            return []
+        cut = TEST_END.search(plain, at, stop)
+        test = command[at:cut.start() if cut else stop].strip()
+        # The build server does not know this shell's variables, so `$t` stays here.
+        # In single quotes, as in `-E 'test(name)'`, these are plain characters.
+        if MOVABLE_COMMAND.match(test) and not re.search(r"[$`(){}\\]", QUOTED.sub(lambda quoted: quoted.group() if quoted.group()[0] == '"' else "", test)) and test not in tests:
+            tests.append(test)
+        at = step.end() if step else stop
+    if not tests:
+        return []
+    change = CHANGE_FOLDER.search(command[:command.index(tests[0])])
     if change:
         folder = enter(folder, change.group(1))
     try:
-        return subprocess.run([OFFLOAD, "--check"], cwd=folder or None, capture_output=True, timeout=10).returncode == 0
+        return tests if subprocess.run([OFFLOAD, "--check"], cwd=folder or None, capture_output=True, timeout=10).returncode == 0 else []
     except OSError:
-        return False
+        return []
+
+
+def quote(test):
+    """The test as one word for the shell, in the form that is easiest to read."""
+    return f'"{test}"' if "'" in test and not re.search(r'["$`\\!]', test) else shlex.quote(test)
 
 
 def refuse(cursor, reason):
@@ -357,17 +386,21 @@ def main():
     if not HEAVY_COMMAND.search(command) and not push_runs_checks(command, payload.get("cwd")):
         return
     cursor = payload.get("hook_event_name") == "beforeShellExecution"
-    if can_offload(command, payload.get("cwd")):
+    tests = movable_tests(command, payload.get("cwd"))
+    if tests:
         refuse(cursor, (
             "This command did not run. In this repo, Rust tests, checks and lints "
             "and browser tests go through offload, which runs them on a build "
-            "server, because other agents share this machine. From the checkout, "
-            "run offload '<the same command, without a leading cd>'. It copies the "
-            "checkout there, shows the output and returns the exit code. A command "
-            "that needs this machine, or that the build server cannot take, runs "
-            "here: offload says so and does it by itself. Files that the command "
-            "writes on the build server stay there. Do not rewrite the command to "
-            "get past this check."
+            "server, because other agents share this machine. Run the same command "
+            "again with only this change:\n"
+            + "".join(f"  replace: {test}\n  with:    offload {quote(test)}\n" for test in tests)
+            + "Leave the rest as it is: a cd, a redirect to a file, a pipe to grep "
+            "or tail and the other steps stay outside the quotes and run here. "
+            "offload copies the checkout as it is at that moment, shows the test's "
+            "output here and returns its exit code. A test that needs this machine, "
+            "or that the build server cannot take, runs here: offload says so and "
+            "does it by itself. Files that the test writes on the build server stay "
+            "there. Do not rewrite the command in another way to get past this check."
         ))
         return
     os.makedirs(STATE, exist_ok=True)

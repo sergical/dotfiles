@@ -3,6 +3,8 @@
 
 import json
 import os
+import re
+import shlex
 import subprocess
 import tempfile
 import time
@@ -99,17 +101,29 @@ with tempfile.TemporaryDirectory() as folder:
     offload.write_text('#!/bin/sh\ncase $PWD in */"our repo") exit 0 ;; esac\nexit 1\n')
     offload.chmod(0o755)
     os.environ["OURS"], os.environ["PARENT"] = str(ours), folder
+    # The hook names the test part. The rest of the command stays as it is.
     movable = (
-        f"cd '{ours}' && cargo test", f"""bash -lc 'cd "{ours}" && cargo test'""", '(cd "$OURS" && cargo test)', 'cd "$PARENT"/"our repo" && cargo test',
-        f"cd '{ours}' && mbx clippy --workspace && cargo nextest run", f"cd '{ours}' && pnpm --filter app exec playwright test --project=webkit", f"cd '{ours}' && pnpm --filter app run test:e2e",
-        ["bash", "-lc", f"cd '{ours}' && cargo test 2>&1 | tail -5"],
+        (f"cd '{ours}' && cargo test", "cargo test"), ('(cd "$OURS" && cargo test)', "cargo test"), ('cd "$PARENT"/"our repo" && cargo test', "cargo test"),
+        (f"cd '{ours}' && mbx clippy --workspace && cargo nextest run", "mbx clippy --workspace|cargo nextest run"), (f"cd '{ours}' && pnpm --filter app run test:e2e", "pnpm --filter app run test:e2e"),
+        (f"cd '{ours}' && E2E_PORT=1 pnpm --filter app exec playwright test --project=webkit | tail", "E2E_PORT=1 pnpm --filter app exec playwright test --project=webkit"),
+        (["bash", "-lc", f"cd '{ours}' && cargo test 2>&1 | tail -5"], "cargo test"),
+        (f"""cd '{ours}'; D=/tmp/out; cargo test --workspace one_test > "$D/map.log" 2>&1; rc=$?; grep -E "a|b" "$D/map.log" | tail -6; exit $rc""", "cargo test --workspace one_test"),
+        (f"cd '{ours}' && cargo fmt --all && time cargo test -- 'a; b' && git push", "cargo test -- 'a; b'"),
+        (f"cd '{ours}' && cargo nextest run -E 'test(name)' &> test.log; grep FAILED test.log", "cargo nextest run -E 'test(name)'"),
     )
-    for command in movable:
+    for command, tests in movable:
         reply = answer(command, "", 9, offload, wait="600")
-        assert "deny" in reply and "offload" in reply, f"must go to the build server, also when this machine is free: {command}"
+        assert "deny" in reply, f"must go to the build server, also when this machine is free: {command}"
+        asked = re.findall(r"^  replace: (.*)\n  with:    (.*)$", json.loads(reply)["hookSpecificOutput"]["permissionDecisionReason"], re.M)
+        assert [shlex.split(wrapped) for _, wrapped in asked] == [["offload", test] for test in tests.split("|")], f"must send only `{tests}` to the build server: {command}"
+        for test, wrapped in asked if isinstance(command, str) else ():
+            command = command.replace(test, wrapped)
+        assert isinstance(command, list) or "deny" not in answer(command, IDLE_CARGO, 1, offload), f"the command that the hook asked for must run: {command}"
     stays = (
-        f"cd '{ours}' && pnpm test", f"cd '{ours}' && pnpm test; cargo check", f"cd '{ours}' && cargo build", "cd / && cargo test",
-        f"cd '{ours}' && cargo fmt --all && cargo test", f"cd '{ours}' && cargo test && git push", f"cd '{ours}' && cargo check && pnpm run tauri dev", f"cd '{ours}' && cargo check & pnpm run regen & wait",
+        f"cd '{ours}' && pnpm test", f"cd '{ours}' && pnpm test; cargo build", f"cd '{ours}' && cargo build", "cd / && cargo test",
+        f"cd '{ours}' && export SNAPSHOTS=new && cargo test", f"cd '{ours}' && for t in a b; do cargo test $t; done", f"""bash -lc 'cd "{ours}" && cargo test'""",
+        f"cd '{ours}' && git commit -m 'Fix it; cargo test passes'", f"cd '{ours}' && UPDATE_GOLDENS=1 \\\n  cargo test",
+        f"""cd '{ours}' && name=Settings; pnpm exec playwright test -g "opens '$name'\"""",
     )
     for command in stays:
         assert "deny" not in answer(command, "", 9, offload), f"must run here when a turn is free: {command}"
