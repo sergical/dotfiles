@@ -84,17 +84,19 @@ with tempfile.TemporaryDirectory() as folder:
         (["bash", "-lc", f"cd '{ours}' && cargo test 2>&1 | tail -5"], "cargo test"),
         (f"""cd '{ours}'; D=/tmp/out; cargo test --workspace one_test > "$D/map.log" 2>&1; rc=$?; grep -E "a|b" "$D/map.log" | tail -6; exit $rc""", "cargo test --workspace one_test"),
         (f"cd '{ours}' && cargo fmt --all && time cargo test -- 'a; b' && git push", "cargo test -- 'a; b'"),
+        (f"cd '{ours}' && cargo nextest run -E 'test(name)' &> test.log; grep FAILED test.log", "cargo nextest run -E 'test(name)'"),
     )
     for command, tests in movable:
         reply = answer(command, "", 9, offload, wait="600")
         for test in tests.split("|"):
-            assert "deny" in reply and json.dumps(f"offload {shlex.quote(test)}\n")[1:-1] in reply, f"must send `{test}` to the build server, also when this machine is free: {command}"
-            command = command.replace(test, f"offload {shlex.quote(test)}") if isinstance(command, str) else command
+            wrapped = f'"{test}"' if "'" in test else shlex.quote(test)
+            assert "deny" in reply and json.dumps(f"offload {wrapped}\n")[1:-1] in reply, f"must send `{test}` to the build server, also when this machine is free: {command}"
+            command = command.replace(test, f"offload {wrapped}") if isinstance(command, str) else command
         assert isinstance(command, list) or "deny" not in answer(command, IDLE_CARGO, 1, offload), f"the command that the hook asked for must run: {command}"
     stays = (
         f"cd '{ours}' && pnpm test", f"cd '{ours}' && pnpm test; cargo build", f"cd '{ours}' && cargo build", "cd / && cargo test",
         f"cd '{ours}' && export SNAPSHOTS=new && cargo test", f"cd '{ours}' && for t in a b; do cargo test $t; done", f"""bash -lc 'cd "{ours}" && cargo test'""",
-        f"cd '{ours}' && git commit -m 'Fix it; cargo test passes'",
+        f"cd '{ours}' && git commit -m 'Fix it; cargo test passes'", f"cd '{ours}' && UPDATE_GOLDENS=1 \\\n  cargo test",
     )
     for command in stays:
         assert "deny" not in answer(command, "", 9, offload), f"must run here when a turn is free: {command}"

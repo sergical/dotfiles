@@ -82,7 +82,7 @@ MOVABLE_COMMAND = re.compile(
 STEP = re.compile(r"&&|\|\||;|\n|(?<![>&])&(?![>&])")
 QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
 OPENING = re.compile(r"^[\s(]*(?:(?:then|do|else|time|exec|caffeinate(?:\s+-\w+)*)\s+)*")
-TEST_END = re.compile(r"\s*\d*[<>]|[|)]")
+TEST_END = re.compile(r"\s*(?:\d*[<>]|&>)|[|)]")
 # After these the test may read a setting that the build server does not get.
 SETS_ENVIRONMENT = re.compile(r"(?:export|source|\.|set\s+-a|declare\s+-x|typeset\s+-x)(?:\s|$)")
 SHELL_IN_QUOTES = re.compile(r"\b(?:ba|z)?sh\s+-l?c\s+['\"]")
@@ -284,7 +284,8 @@ def push_runs_checks(command, folder):
 
 def movable_tests(command, folder):
     """The test parts of the command that `offload` can run, if it accepts the repo."""
-    if SHELL_IN_QUOTES.search(command) or not os.access(OFFLOAD, os.X_OK):
+    # A line that ends with `\` goes on, and its first part may hold a setting.
+    if SHELL_IN_QUOTES.search(command) or "\\\n" in command or not os.access(OFFLOAD, os.X_OK):
         return []
     # A `;` in quotes does not end a step, so hide quoted text while splitting.
     plain = QUOTED.sub(lambda quoted: "x" * len(quoted.group()), command)
@@ -298,7 +299,8 @@ def movable_tests(command, folder):
         cut = TEST_END.search(plain, at, stop)
         test = command[at:cut.start() if cut else stop].strip()
         # The build server does not know this shell's variables, so `$t` stays here.
-        if MOVABLE_COMMAND.match(test) and not re.search(r"[$`(){}\\]", test) and test not in tests:
+        # In single quotes, as in `-E 'test(name)'`, these are plain characters.
+        if MOVABLE_COMMAND.match(test) and not re.search(r"[$`(){}\\]", re.sub(r"'[^']*'", "", test)) and test not in tests:
             tests.append(test)
         at = step.end() if step else stop
     if not tests:
@@ -310,6 +312,11 @@ def movable_tests(command, folder):
         return tests if subprocess.run([OFFLOAD, "--check"], cwd=folder or None, capture_output=True, timeout=10).returncode == 0 else []
     except OSError:
         return []
+
+
+def quote(test):
+    """The test as one word for the shell, in the form that is easiest to read."""
+    return f'"{test}"' if "'" in test and not re.search(r'["$`\\!]', test) else shlex.quote(test)
 
 
 def refuse(cursor, reason):
@@ -338,7 +345,7 @@ def main():
             "and browser tests go through offload, which runs them on a build "
             "server, because other agents share this machine. Run the same command "
             "again with only this change:\n"
-            + "".join(f"  replace: {test}\n  with:    offload {shlex.quote(test)}\n" for test in tests)
+            + "".join(f"  replace: {test}\n  with:    offload {quote(test)}\n" for test in tests)
             + "Leave the rest as it is: a cd, a redirect to a file, a pipe to grep "
             "or tail and the other steps stay outside the quotes and run here. "
             "offload copies the checkout as it is at that moment, shows the test's "
