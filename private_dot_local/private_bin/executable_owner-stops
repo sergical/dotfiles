@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Count how often agents stopped and asked the owner, per week, from T3 Code's local threads.
+"""Count how often agents stopped and asked the owner, and how long the owner waited, per week, from T3 Code's local threads.
 
 A stop is one or more agent messages with a `Needed from you` section, up to
 the owner's next message in that thread. Reads two tables of T3 Code's state
 database, read-only. Prints one line per week and the stops of the last 7 days.
+Then, per week, how long the owner waited from their message to the merge, for
+every merged pull request that a thread on this Mac opened. The message is the
+last one the owner wrote before the pull request, in that thread or the thread
+that started it, so a follow-up restarts the clock and the time is a minimum.
 A stop can hold more than one decision: read the last 7 days' lines to tell them apart.
 Usage: owner-stops [weeks, default 6] [text the thread must mention, default Skill Studio]
 """
-import datetime as dt, json, pathlib, re, sqlite3, sys
+import datetime as dt, json, pathlib, re, sqlite3, statistics, sys
 weeks = int(sys.argv[1]) if len(sys.argv) > 1 else 6
 # Other projects' threads stay out unless asked for.
 about = re.compile(sys.argv[2] if len(sys.argv) > 2 else r'skill[- ]studio', re.I)
@@ -19,7 +23,6 @@ threads = {}
 for tid, role, at, payload in db.execute("select thread_id, role, created_at, payload_json from orchestration_v2_projection_messages where created_at >= ? and streaming = 0 order by thread_id, created_at", (since,)):
     data = json.loads(payload)
     threads.setdefault(tid, []).append((dt.datetime.fromisoformat(at.replace('Z', '+00:00')), role, data.get('createdBy'), data.get('text') or ''))
-db.close()
 stops = []
 for tid, messages in threads.items():
     if not (about.search(titles.get(tid, '')) or any(about.search(m[3]) for m in messages)):
@@ -44,3 +47,48 @@ print('\nLast 7 days:')
 for at, tid, count, hours, text in sorted(s for s in stops if s[0] >= now - dt.timedelta(days=7)):
     ask = re.sub(r'\s+', ' ', text[text.find('Needed from you') + 23:])[:110]
     print(f"{at:%m-%d %H:%M} asked {count}x, {f'open for {(now - at).total_seconds() / 3600:.0f} h' if hours is None else f'{hours:.1f} h'} | {titles.get(tid, '?')[:36]} | {ask}")
+
+parse = lambda text: dt.datetime.fromisoformat(text.replace('Z', '+00:00'))
+info = {tid: json.loads(p) for tid, p in db.execute('select thread_id, payload_json from orchestration_v2_projection_threads')}
+wrote, told = {}, {}  # what the owner wrote, and what other threads sent
+for tid, at, payload in db.execute("select thread_id, created_at, payload_json from orchestration_v2_projection_messages where role = 'user' order by created_at"):
+    data = json.loads(payload)
+    if data.get('createdBy') == 'user':
+        wrote.setdefault(tid, []).append(parse(at))
+    elif data.get('senderThreadId'):
+        told.setdefault(tid, []).append((parse(at), data['senderThreadId']))
+
+def asked(tid, before, depth=0):
+    """The owner's last message before `before`, here or up the chain of threads."""
+    earlier = [at for at in wrote.get(tid, []) if at <= before]
+    if earlier or depth > 6:
+        return earlier[-1] if earlier else None
+    sent = told.get(tid, [])
+    parent = sent[0][1] if sent else (info.get(tid, {}).get('lineage') or {}).get('parentThreadId')
+    if not parent or parent == tid:
+        return None
+    # The parent can pass on a later request too: count from its last message here.
+    passed_on = [at for at, sender in sent if sender == parent and at <= before]
+    return asked(parent, passed_on[-1] if passed_on else before, depth + 1)
+
+# The thread that created the pull request counts; a later link from another thread does not.
+links = {}
+for tid, thread in info.items():
+    for pr in thread.get('pullRequests') or []:
+        if pr['source'] in ('created', 'agent') and about.search(pr['repository']) and (pr.get('snapshot') or {}).get('mergedAt'):
+            links.setdefault(pr['url'], []).append((pr['source'] != 'created', parse(pr['linkedAt']), tid, pr['snapshot']))
+merges = {}
+for url, found in links.items():
+    _, opened, tid, snapshot = min(found, key=lambda link: link[:3])
+    merges[url] = (parse(snapshot['mergedAt']), asked(tid, opened), snapshot['title'])
+hours = lambda row: (row[0] - row[1]).total_seconds() / 3600
+print('\nFrom your message to the merge\nweek of    merged here  traced  median hours  slowest tenth')
+for week in range(weeks, 0, -1):
+    start, end = now - dt.timedelta(weeks=week), now - dt.timedelta(weeks=week - 1)
+    rows = [m for m in merges.values() if start <= m[0] < end]
+    times = sorted(hours(m) for m in rows if m[1])
+    spread = f"{statistics.median(times):12.1f}  {times[int(0.9 * len(times))]:13.1f}" if times else f"{'-':>12}  {'-':>13}"
+    print(f"{start:%Y-%m-%d}  {len(rows):11}  {len(times):6}  {spread}")
+print('\nSlowest of the last 7 days:')
+for url, m in sorted(((u, m) for u, m in merges.items() if m[1] and m[0] >= now - dt.timedelta(days=7)), key=lambda x: -hours(x[1]))[:5]:
+    print(f"{hours(m):6.1f} h | {m[2][:70]} | {url}")
