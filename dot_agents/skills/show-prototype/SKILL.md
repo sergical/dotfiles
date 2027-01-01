@@ -11,7 +11,10 @@ is narrow, and they could not tell what to look at. A small chart that answers
 a question about data can still go in the chat.
 
 1. Write real HTML files, designed for a full desktop window. Use the real
-   content when you can get it: names, numbers, screenshots, logos.
+   content when you can get it: names, numbers, screenshots, logos. Keep
+   every file a page loads (scripts, styles, fonts, pictures) in that page's
+   own folder or below it. T3 Code's file viewer serves only that folder, so
+   a page that loads `../shared.js` can open blank there.
 2. Say what the page is before you show it: the whole product or one part, and
    what it is for. For two or more versions, add a start page with a large
    screenshot of each, what it is best for, your pick, and what to look at
