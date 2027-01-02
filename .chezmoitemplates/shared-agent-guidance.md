@@ -61,13 +61,13 @@ need the user's login (uncommitted edit in the chezmoi source, 2026-11-20). */ -
 
 # Skills
 
-{{/* why: written when Claude listed most skills by name only
-(skillListingBudgetFraction 0.003). At 0.025 (#16) every description fits,
-but Codex and OpenCode still need these triggers, and these three skills
-decide the review and PR flow. */ -}}
+{{/* why: Codex and OpenCode need these triggers, and these skills decide the
+review and PR flow. */ -}}
 - Before you start or stop a dev server or run `rex`, read the `dev-servers` skill.
 - When the code is finished, read the `diff-review` skill.
 - Before you open or update a PR, read the `pr-body` skill.
+- Before you show me or merge a screen that you built or changed, a drawing
+  too, read the `screen-check` skill.
 {{/* why: the user ran the same test audit in three repositories in three
 days, deleting dozens of agent-written tests each time, and said "lets not
 worry about things that might happen in 0.001 percent of instances"
