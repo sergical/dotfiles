@@ -77,7 +77,8 @@ comments get fixed but never add a review round. */ -}}
 
 {{/* why: #16 (2026-11-20) added a UI review hook and this step, because
 cross-provider code review does not check spacing, motion or focus. */ -}}
-When the diff changes UI files (`.tsx`, `.jsx`, `.css`, `.vue`, `.svelte`) and
+When the diff changes UI files (`.tsx`, `.jsx`, `.css`, `.vue`, `.svelte`, or
+`.swift` with SwiftUI, UIKit or AppKit) and
 the `emil-ui-review` skill is installed, also run it on those files. Read
 `~/.agents/skills/emil-review-animations/SKILL.md` too when motion changed.
 

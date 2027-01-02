@@ -17,6 +17,7 @@ outside the repository.
 | `~/.agents/skills/full-send/` | `dot_agents/skills/full-send/` | Hands-off end-to-end implementation, proof, PR, and merge when requested |
 | `~/.agents/skills/full-stop/` | `dot_agents/skills/full-stop/` | Same workflow as `full-send`, holding before merge and unwatching once green |
 | `~/.agents/skills/pr-body/` | `dot_agents/skills/pr-body/` | Pull request title and body, loaded on demand |
+| `~/.agents/skills/screen-check/` | `dot_agents/skills/screen-check/` | A fresh agent says what each element of a screen is for, and what has no answer goes; loaded on demand |
 | `~/.agents/skills/show-prototype/` | `dot_agents/skills/show-prototype/` | Prototypes and page designs open as full HTML pages in the browser, loaded on demand |
 | `~/.agents/skills/video-context/` | `dot_agents/skills/video-context/` | Video transcript and frames through `summarize`, loaded on demand |
 | `~/.agents/skills/testing/` | `dot_agents/skills/testing/` | Which tests to write, skip and run, loaded on demand |

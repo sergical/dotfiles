@@ -23,6 +23,7 @@ required = [
     "dot_agents/skills/full-send/SKILL.md",
     "dot_agents/skills/full-stop/SKILL.md",
     "dot_agents/skills/pr-body/SKILL.md.tmpl",
+    "dot_agents/skills/screen-check/SKILL.md",
     "dot_agents/skills/show-prototype/SKILL.md",
     "dot_agents/skills/video-context/SKILL.md",
     "dot_agents/skills/testing/SKILL.md.tmpl",

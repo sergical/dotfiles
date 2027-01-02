@@ -20,7 +20,8 @@ a question about data can still go in the chat.
    screenshot of each, what it is best for, your pick, and what to look at
    first.
 3. Look at the finished page yourself, at desktop size and phone width, and fix
-   what is ugly or broken before the user sees it.
+   what is ugly or broken. Then run the `screen-check` skill on it, before the
+   user sees it.
 4. Open the start page in the user's default browser with `open <file>`. When
    the user is on another machine, give them a link that opens there.
 5. In your reply, link each page by its full path and say in one line what to

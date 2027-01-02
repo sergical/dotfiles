@@ -13,6 +13,7 @@ import sys
 import tempfile
 
 UI_FILE = re.compile(r"\.(tsx|jsx|css|scss|sass|less|svelte|vue|astro|html|mdx)$")
+SWIFT_UI = re.compile(r"^\s*import (SwiftUI|UIKit|AppKit|WidgetKit)\b", re.M)
 SKIP_FILE = re.compile(r"(\.test\.|\.spec\.|\.stories\.|/node_modules/|/dist/|/build/)")
 MOTION = re.compile(
     r"@keyframes|animation\s*:|transition\s*[:=]|cubic-bezier|will-change|"
@@ -22,7 +23,8 @@ MOTION = re.compile(
 
 UI_NOTE = (
     "UI files changed in this session. Before you report the work done, run "
-    "the emil-ui-review skill on the changed UI and fix what it finds."
+    "the emil-ui-review and screen-check skills on the changed UI and fix what "
+    "they find."
 )
 SKILLS = os.path.expanduser("~/.agents/skills")
 REVIEW_ANIMATIONS = next(
@@ -48,6 +50,19 @@ def strings(value):
             yield from strings(item)
 
 
+def is_ui(path, text, cwd):
+    """A web UI file by its name, a Swift file by what it imports."""
+    if not path.endswith(".swift"):
+        return bool(UI_FILE.search(path))
+    if SWIFT_UI.search(text):
+        return True
+    try:
+        with open(os.path.join(cwd, path), encoding="utf-8") as file:
+            return bool(SWIFT_UI.search(file.read()))
+    except (OSError, UnicodeDecodeError):
+        return False
+
+
 def main():
     try:
         event = json.load(sys.stdin)
@@ -61,8 +76,8 @@ def main():
     # of an apply_patch body. File content that names a UI file does not count.
     paths = [str(tool_input.get(k)) for k in ("file_path", "path") if tool_input.get(k)]
     paths += re.findall(r"^\*\*\* (?:Add|Update) File: (.+?)\s*$", text, re.M)
-    paths = [p for p in paths if UI_FILE.search(p)]
     paths = [p for p in paths if not SKIP_FILE.search(p)]
+    paths = [p for p in paths if is_ui(p, text, str(event.get("cwd") or ""))]
     if not paths:
         return
 
