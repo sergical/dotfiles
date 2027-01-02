@@ -28,7 +28,9 @@ a type or a count is no reason to show it.
    brief below. Do not tell it what you changed or what you suspect.
 3. Remove what failed, and every other case of the same fault, also on screens
    you did not change. To keep an element, name the decision it serves.
-   "It is useful information" is not one.
+   "It is useful information" is not one. Look for what the removal takes
+   away: a way out of a filter, a name that tells two rows apart, a word that
+   search finds.
 4. Take the pictures again and look at them yourself. After a large change,
    run the check once more, then stop.
 5. Show the user a before and an after picture, and name what you kept though
@@ -49,8 +51,10 @@ a type or a count is no reason to show it.
 > Then answer for the whole screen: is what they came for the first thing
 > they see, and which words would they have to ask about?
 >
-> Reply only with what failed, worst first, at most 30: the screen, the
-> element as it is written there, and why, in one sentence each.
+> Reply with one line for each picture: what the person came for, and the
+> elements that passed with what each is for, identical rows as one. Then what
+> failed, worst first, at most 30: the screen, the element as it is written
+> there, and why, in one sentence each.
 
 ## What stays
 
